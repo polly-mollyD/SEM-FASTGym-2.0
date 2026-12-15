@@ -57,7 +57,7 @@ dev = [
 ]
 
 [tool.setuptools.packages.find]
-include = ["sem_fastgym*", "baselines*"]
+include = ["sem_fastgym*", "sem_agent*", "baselines*"]
 
 [tool.setuptools.package-data]
 sem_fastgym = ["data/*.json"]

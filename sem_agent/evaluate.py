@@ -1,0 +1,142 @@
+"""Matched-start evaluation via the authors' simulator-mode benchmark."""
+
+import argparse
+import csv
+import hashlib
+from dataclasses import asdict, replace
+from pathlib import Path
+
+import numpy as np
+
+from sem_fastgym import evaluate_controller
+
+from .config import DEFAULT_CONFIG, Experiment, write_json
+from .controllers import BASELINES, Episode
+
+
+def benchmark(controller, cfg: Experiment, output: Path, name: str):
+    settings = cfg.evaluation
+    stats, traces = [], []
+
+    def drive(sim):
+        episode = Episode(sim, trace=len(stats) < settings.trace_episodes)
+        controller.run(episode)
+        if not sim.done:
+            raise RuntimeError(f"{name} returned without STOP or a terminal simulator outcome")
+        if episode.trace is not None:
+            traces.append(episode.trace)
+        stats.append({
+            "acquisitions": episode.acquisitions, "decisions": episode.decisions,
+            "decision_ms": 1000 * episode.decision_seconds,
+            "simulator_ms": 1000 * episode.simulator_seconds,
+        })
+
+    result = evaluate_controller(
+        drive, cfg.dataset_root, volumes=cfg.volumes(settings.split),
+        max_steps=cfg.max_steps, open_world_margin=cfg.open_world_margin,
+        max_starts_per_volume=settings.starts_per_volume, seed=settings.seed,
+        save_csv=output / f"{name}.csv",
+    )
+    episodes = result.pop("episodes")
+    if len(stats) != len(episodes):
+        raise RuntimeError(f"Incomplete episode log for {name}")
+    for row, extra in zip(episodes, stats):
+        row.update(extra)
+    frames = [e["acquisitions"] for e in episodes]
+    success = [e["acquisitions"] for e in episodes if e["success"]]
+    result.update({
+        "n_success": len(success),
+        "mean_acquisitions": float(np.mean(frames)),
+        "median_acquisitions": float(np.median(frames)),
+        "p90_acquisitions": float(np.quantile(frames, 0.9)),
+        "mean_acquisitions_success": float(np.mean(success)) if success else None,
+        "mean_abs_error_zxy": np.mean(np.abs([e["final_offset"] for e in episodes]), axis=0).tolist(),
+        "mean_decision_ms": sum(e["decision_ms"] for e in episodes) / sum(e["decisions"] for e in episodes),
+        "mean_controller_ms_per_episode": float(np.mean([e["decision_ms"] for e in episodes])),
+        "mean_simulator_ms_per_episode": float(np.mean([e["simulator_ms"] for e in episodes])),
+    })
+    write_json(output / f"{name}.json", {"episodes": episodes, "traces": traces})
+    return result, episodes
+
+
+def evaluate(cfg: Experiment, output: Path, agent=None):
+    """Use fresh simulators and the identical ordered upstream sampler for each controller."""
+    settings = cfg.evaluation
+    cfg.volumes(settings.split)
+    if settings.starts_per_volume is not None and settings.starts_per_volume < 1:
+        raise ValueError("starts_per_volume must be positive or null")
+    names = settings.baselines
+    if len(set(names)) != len(names) or not set(names) <= BASELINES.keys():
+        raise ValueError(f"Choose distinct baselines from {list(BASELINES)}")
+    controllers = {name: BASELINES[name]() for name in names}
+    if agent is not None:
+        controllers["ppo"] = agent
+    if not controllers:
+        raise ValueError("Supply a model or select at least one baseline")
+    output.mkdir(parents=True, exist_ok=False)
+    write_json(output / "config.json", asdict(cfg))
+    manifest = None
+    summary = {}
+    for name, controller in controllers.items():
+        metrics, episodes = benchmark(controller, cfg, output, name)
+        scenarios = [
+            {"volume_id": e["volume_id"], "start": e["start_offset"], "seed": settings.seed,
+             "max_steps": e["max_steps"], "open_world_margin": cfg.open_world_margin}
+            for e in episodes
+        ]
+        if manifest is None:
+            manifest = scenarios
+            write_json(output / "scenarios.json", manifest)
+        elif scenarios != manifest:
+            raise RuntimeError(f"Scenario mismatch for {name}")
+        summary[name] = metrics
+        print(f"{name}   {metrics['n_success']}/{metrics['n_episodes']} exact   "
+              f"mean steps {metrics['mean_steps']:.2f}", flush=True)
+    write_json(output / "summary.json", summary)
+    with (output / "summary.csv").open("w", newline="", encoding="utf-8") as stream:
+        fields = ["controller", *(k for k, v in metrics.items() if not isinstance(v, (dict, list)))]
+        writer = csv.DictWriter(stream, fieldnames=fields, extrasaction="ignore")
+        writer.writeheader()
+        for name, metrics in summary.items():
+            writer.writerow({"controller": name, **metrics})
+    return summary
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--config", type=Path, default=DEFAULT_CONFIG, help="Baselines only")
+    source.add_argument("--model", type=Path, help="Saved PPO zip with embedded configuration")
+    parser.add_argument("--output", type=Path, required=True, help="New results directory")
+    parser.add_argument("--dataset-root", type=str)
+    parser.add_argument("--split", choices=["val", "test"])
+    parser.add_argument("--baselines", nargs="*", choices=BASELINES)
+    starts = parser.add_mutually_exclusive_group()
+    starts.add_argument("--starts-per-volume", type=int)
+    starts.add_argument("--exhaustive", action="store_true")
+    args = parser.parse_args()
+    controller = None
+    if args.model:
+        from .ppo import load_controller
+        cfg, controller = load_controller(args.model)
+    else:
+        cfg = Experiment.load(args.config)
+    if args.dataset_root:
+        cfg = replace(cfg, dataset_root=args.dataset_root)
+    overrides = {k: v for k, v in vars(args).items()
+                 if k in ("split", "starts_per_volume", "baselines") and v is not None}
+    if args.exhaustive:
+        overrides["starts_per_volume"] = None
+    cfg = replace(cfg, evaluation=replace(cfg.evaluation, **overrides))
+    evaluate(cfg, args.output, controller)
+    if args.model:
+        with args.model.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        write_json(args.output / "checkpoint.json", {
+            "path": str(args.model), "sha256": digest,
+            "transitions": controller.policy.model.num_timesteps,
+        })
+
+
+if __name__ == "__main__":
+    main()

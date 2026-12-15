@@ -1,0 +1,175 @@
+"""Named, stateless image descriptors. Image x points right, y points down."""
+
+from collections import OrderedDict
+from dataclasses import dataclass
+from functools import cached_property, lru_cache
+from hashlib import sha256
+
+import cv2
+import numpy as np
+
+from sem_fastgym.features import DEFAULT_POLAR_CONFIG, MIN_IMAGE_SIDE, fft_polar_features
+
+
+@dataclass(frozen=True)
+class FeatureRecord:
+    values: tuple[float, ...]
+    valid: tuple[bool, ...]
+
+
+class Frame:
+    """Lazy intermediates shared by the enabled groups for this acquisition."""
+
+    def __init__(self, image: np.ndarray):
+        if image.ndim != 2 or min(image.shape) < MIN_IMAGE_SIDE:
+            raise ValueError(f"Expected grayscale H x W, both sides >= {MIN_IMAGE_SIDE}")
+        if image.dtype == np.uint16:
+            image = (image // 256).astype(np.uint8)
+        elif image.dtype != np.uint8:
+            if (image.dtype.kind not in "iuf" or not np.isfinite(image).all()
+                    or image.min() < 0 or image.max() > 255):
+                raise ValueError("Expected finite grayscale values in [0, 255] or uint16")
+            image = np.rint(image).astype(np.uint8)
+        self.gray = np.ascontiguousarray(image)
+
+    @cached_property
+    def pixels(self):
+        return self.gray.astype(np.float64) / 255.0
+
+    @cached_property
+    def textured(self):
+        return bool(np.ptp(self.gray))
+
+    @cached_property
+    def gradients(self):
+        return tuple(cv2.Sobel(self.pixels, cv2.CV_64F, dx, dy, scale=1 / 8)
+                     for dx, dy in ((1, 0), (0, 1)))
+
+
+class Upstream:
+    names = DEFAULT_POLAR_CONFIG.feature_names
+    signed = ()
+
+    def compute(self, frame):
+        return fft_polar_features(frame.gray, polar=DEFAULT_POLAR_CONFIG), frame.textured
+
+
+class Gradient:
+    names = ("gradient_energy", "laplacian_variance", "total_variation")
+    signed = ()
+
+    def compute(self, frame):
+        gx, gy = frame.gradients
+        energy = gx**2 + gy**2
+        lap = cv2.Laplacian(frame.pixels, cv2.CV_64F)
+        return (energy.mean(), lap.var(), np.sqrt(energy).mean()), frame.textured
+
+
+class Tensor:
+    names = ("lambda_min", "lambda_max", "anisotropy", "axial_cos", "axial_sin")
+    signed = ("axial_cos", "axial_sin")
+
+    def compute(self, frame):
+        gx, gy = frame.gradients
+        a, b, c = (gx * gx).mean(), (gx * gy).mean(), (gy * gy).mean()
+        gap = np.hypot(a - c, 2 * b)
+        trace = a + c
+        # The axial vector has length equal to confidence (anisotropy).
+        denom = max(trace, 1e-12)
+        values = (max(0, (trace - gap) / 2), (trace + gap) / 2,
+                  gap / denom, (a - c) / denom, 2 * b / denom)
+        return values, (trace > 0, trace > 0, trace > 1e-12, gap > 1e-12, gap > 1e-12)
+
+
+class Contrast:
+    names = ("intensity_std", "clipped_fraction")
+    signed = ()
+
+    def compute(self, frame):
+        clipped = (frame.gray == 0) | (frame.gray == 255)
+        return (frame.pixels.std(), clipped.mean()), True
+
+
+class Polar:
+    """Integrated power by radial band and axial sector in cycles per pixel."""
+
+    signed = ()
+
+    def __init__(self, edges=(0.02, 0.06, 0.12, 0.24, 0.45), sectors=8, window=True):
+        self.edges = np.asarray(edges, dtype=float)
+        if (self.edges.ndim != 1 or self.edges.size < 2 or not np.isfinite(self.edges).all()
+                or not (0 <= self.edges[0] < self.edges[-1] <= 0.5)
+                or np.any(np.diff(self.edges) <= 0)):
+            raise ValueError("Polar edges must increase in [0, 0.5] cycles/pixel")
+        if type(sectors) is not int or sectors < 1 or type(window) is not bool:
+            raise ValueError("Polar requires a positive sector count and Boolean window")
+        self.sectors = sectors
+        self.window = window
+        self.names = tuple(f"power_b{b}_s{s}" for b in range(len(edges) - 1)
+                           for s in range(sectors))
+
+    @lru_cache(maxsize=8)
+    def _grid(self, shape):
+        h, w = shape
+        y, x = np.fft.fftfreq(h)[:, None], np.fft.fftfreq(w)[None, :]
+        radius = np.hypot(x, y)
+        sector = np.floor(np.arctan2(y, x) * self.sectors / np.pi + 0.5).astype(int)
+        band = np.searchsorted(self.edges, radius, side="right") - 1
+        keep = (radius > 0) & (band >= 0) & (radius < self.edges[-1])
+        bins = band[keep] * self.sectors + sector[keep] % self.sectors
+        populated = np.bincount(bins, minlength=len(self.names)) > 0
+        win = np.outer(np.hanning(h), np.hanning(w)) if self.window else np.ones(shape)
+        return keep, bins, populated, win, win.size * np.sum(win**2)
+
+    def compute(self, frame):
+        img = frame.pixels
+        keep, bins, valid, win, scale = self._grid(img.shape)
+        fft = np.fft.fft2(win * (img - img.mean()))
+        power = np.abs(fft[keep]) ** 2 / scale
+        return np.bincount(bins, weights=power, minlength=len(self.names)), valid & frame.textured
+
+
+GROUPS = {"upstream": Upstream, "gradient": Gradient, "tensor": Tensor,
+          "polar": Polar, "contrast": Contrast}
+
+
+class FeatureExtractor:
+    """The config order defines the schema. Cache only measurements of acquired pixels."""
+
+    def __init__(self, groups: list[dict], cache_size: int = 0):
+        self.groups = []
+        for spec in groups:
+            options = dict(spec)
+            name = options.pop("name")
+            if name not in GROUPS:
+                raise ValueError(f"Unknown feature group {name!r}, choose from {list(GROUPS)}")
+            self.groups.append(GROUPS[name](**options))
+        self.names = tuple(n for group in self.groups for n in group.names)
+        if not self.names or len(set(self.names)) != len(self.names):
+            raise ValueError("Enable at least one group with unique feature names")
+        self.signed = frozenset(n for group in self.groups for n in group.signed)
+        if type(cache_size) is not int or cache_size < 0:
+            raise ValueError("cache_size must be a nonnegative integer")
+        self.cache_size = cache_size
+        self._cache = OrderedDict()
+
+    def extract(self, image: np.ndarray) -> FeatureRecord:
+        frame = Frame(image)
+        if self.cache_size:
+            key = (frame.gray.shape, sha256(frame.gray).digest())
+            if key in self._cache:
+                self._cache.move_to_end(key)
+                return self._cache[key]
+        values, valid = [], []
+        for group in self.groups:
+            data, flags = group.compute(frame)
+            if len(data) != len(group.names) or not np.isfinite(data).all():
+                raise ValueError(f"Invalid feature vector from {type(group).__name__}")
+            values.extend(map(float, data))
+            valid.extend(map(bool, np.broadcast_to(flags, (len(data),))))
+        record = FeatureRecord(tuple(values), tuple(valid))
+        if self.cache_size:
+            self._cache[key] = record
+            if len(self._cache) > self.cache_size:
+                self._cache.popitem(last=False)
+        return record
