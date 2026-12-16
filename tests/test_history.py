@@ -47,6 +47,25 @@ def test_actions():
             Action(*delta)
 
 
+def test_factorized_moves_and_repeat(cfg):
+    env = HistoryEnv(replace(cfg, actions={"mode": "factorized", "limit": 2}))
+    np.testing.assert_array_equal(env.action_space.nvec, [5, 5, 5, 2])
+    assert env.actions.decode([4, 1, 2, 0]) == Action(2, -1, 0)
+    assert env.actions.decode([0, 4, 1, 1]) == STOP
+    for bad in ([2, 2, 2], [5, 2, 2, 0], [1, 1, 1, 2], [1.5, 2, 2, 0]):
+        with pytest.raises(ValueError):
+            env.actions.decode(bad)
+    env.reset(options={"volume_id": "vol_01", "start": (0, 0, 0)})
+    obs, _, done, truncated, info = env.step([2, 2, 2, 0])
+    assert not done and not truncated
+    assert info["steps"] == info["acquisitions"] == 2
+    np.testing.assert_array_equal(obs["history"][1, :3], [0, 0, 0])
+    _, reward, done, truncated, info = env.step([0, 4, 1, 1])
+    assert done and not truncated and info["outcome"] == "success"
+    assert reward == cfg.reward.correct_stop_reward
+    assert info["steps"] == info["acquisitions"] == 2
+
+
 def test_configuration(cfg, tmp_path):
     small = replace(cfg, features=[{"name": "contrast"}, {"name": "upstream"}],
                     memory={"channels": ["first"]}, actions={"mode": "axis", "limit": 1})
