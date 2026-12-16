@@ -197,6 +197,6 @@ if __name__ == "__main__":
     cli.add_argument("--volume", default="vol_03")
     cli.add_argument("--features", type=Path, default=Path("configs/features.yaml"))
     cli.add_argument("--experiment", type=Path, default=Path("configs/experiments.yaml"))
-    cli.add_argument("--folds", type=Path, default=Path("external/SEM-FASTGym/configs/folds_cv5.json"))
+    cli.add_argument("--folds", type=Path, default=Path("configs/folds_cv5.json"))
     cli.add_argument("--output", type=Path, default=Path("outputs"))
     run(cli.parse_args())

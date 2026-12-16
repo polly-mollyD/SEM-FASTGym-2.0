@@ -241,7 +241,7 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--data", type=Path, required=True)
     cli.add_argument("--bank", type=Path, required=True)
-    cli.add_argument("--folds", type=Path, default=Path("external/SEM-FASTGym/configs/folds_cv5.json"))
+    cli.add_argument("--folds", type=Path, default=Path("configs/folds_cv5.json"))
     cli.add_argument("--fold", type=int, default=0, choices=range(5))
     cli.add_argument("--output", type=Path, default=Path("outputs"))
     run(cli.parse_args())

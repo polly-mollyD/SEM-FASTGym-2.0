@@ -197,7 +197,7 @@ def run(args):
 def parser():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--data", type=Path, help="Omit for a labelled synthetic fixture")
-    cli.add_argument("--upstream", type=Path, default=Path("external/SEM-FASTGym"))
+    cli.add_argument("--upstream", type=Path, default=Path("."))
     cli.add_argument("--features", type=Path, default=Path("configs/features.yaml"))
     cli.add_argument("--experiment", type=Path, default=Path("configs/experiments.yaml"))
     cli.add_argument("--output", type=Path, default=Path("outputs"))

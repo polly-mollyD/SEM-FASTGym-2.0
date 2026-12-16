@@ -91,7 +91,7 @@ def run(root, upstream, output):
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--data", type=Path, required=True)
-    cli.add_argument("--upstream", type=Path, default=Path("external/SEM-FASTGym"))
+    cli.add_argument("--upstream", type=Path, default=Path("."))
     cli.add_argument("--output", type=Path, default=Path("outputs"))
     args = cli.parse_args()
     run(args.data, args.upstream, args.output)

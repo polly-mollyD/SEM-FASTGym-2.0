@@ -12,7 +12,7 @@ from sem_research.feature_research.dataset import SyntheticGrid, folds_from, sam
 from sem_research.feature_research.evaluation import episode
 from sem_research.feature_research.regression import command, metrics
 
-UPSTREAM = Path("external/SEM-FASTGym")
+UPSTREAM = Path(".")
 FOLDS = UPSTREAM / "configs/folds_cv5.json"
 
 

@@ -118,6 +118,6 @@ if __name__ == "__main__":
     cli.add_argument("--db", type=Path, required=True)
     cli.add_argument("--run", type=Path, required=True)
     cli.add_argument("--data", type=Path, required=True)
-    cli.add_argument("--folds", type=Path, default=Path("external/SEM-FASTGym/configs/folds_cv5.json"))
+    cli.add_argument("--folds", type=Path, default=Path("configs/folds_cv5.json"))
     args = cli.parse_args()
     verify(args.db, args.run, args.data, args.folds)

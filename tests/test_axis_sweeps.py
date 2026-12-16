@@ -24,7 +24,7 @@ def test_one_axis_at_a_time(half):
 
 @pytest.mark.real_data
 def test_sweep_matches_upstream_lattice():
-    root = Path(os.environ.get("SEM_DATA", "external/SEM-FASTGym/data/sem_fastgym_v1"))
+    root = Path(os.environ.get("SEM_DATA", "data/sem_fastgym_v1"))
     if not (root / "volumes.csv").is_file():
         pytest.skip("Set SEM_DATA to the extracted archive")
     from sem_fastgym.oob_synth import GridImages
