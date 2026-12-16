@@ -1,3 +1,5 @@
+> **Layout note.** The paths `external/SEM-FASTGym` below are from the original zip delivery. In this repository the upstream package is `sem_fastgym/` at the root and the research code is `src/sem_research/`; install with `pip install -e .`, set `SEM_DATA=data/sem_fastgym_v1`, and run `pytest` from the root.
+
 # SEM feature research
 
 This workspace contains the Stage 0 audit and Stage 1 development pipeline for challenge 3.25. See the [run log](docs/feature_research_status.md) and [upstream audit](docs/upstream_audit.md). The reference notebook and team proposal remain independent.

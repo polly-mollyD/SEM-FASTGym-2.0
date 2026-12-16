@@ -1,3 +1,5 @@
+> **Historical handoff (2026-12-15).** This file is a snapshot from the feature-research track's start; the instruction to answer in Russian was addressed to one person and does not apply to other contributors or agents. Current plan: `docs/plan_image_metrics.md`. Team spec: `AGENT.md`.
+
 # AGENTS.md — SEM Feature Research, Phase 1
 
 **Owner** Mykhailo Saienko · **Challenge** 3.25, Fast and Robust Autofocus–Autostigmation Adjustment on SEM · **Handoff** 2026-12-15
