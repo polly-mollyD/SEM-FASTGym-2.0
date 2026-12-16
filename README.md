@@ -125,12 +125,11 @@ seed or retraining needs a new directory. Completed means training finished.
 Only one successful `--primary` attachment is allowed per UUID. Omit the flag for
 extra evaluations. The original benchmark output is in `ppo.benchmark.json`.
 
-The [source workbook](https://docs.google.com/spreadsheets/d/17un68RP21mOVSMKM_-4gZlXDsiZCTwmc/edit)
-still needs one team conversion to native Google Sheets, formula and validation
-checks, and an authenticated designated writer. Share that single link with Codex.
-Training and evaluation work offline. Publication is a separate Codex operation.
-Until the writer confirms a row and UUID, treat the record as local only.
-The [tracker schema](sem_agent/tracker_schema.py) maps each field to its workbook header.
+Shared runs live in [experiments/](experiments/) as one JSON file per training
+UUID. After each experiment, the agent assembles the record from local artifacts,
+validates it and publishes it through Git when authorized. See the
+[recording instructions](record_experiment_data.md) and
+[example run](experiments/attention17-seed0.json).
 
 ## Seven-feature PPO with cross-attention
 
