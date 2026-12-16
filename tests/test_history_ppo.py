@@ -78,7 +78,7 @@ def test_attention_preserves_observations_under_permutation(experiment):
     env = HistoryEnv(experiment)
     env.reset(seed=0)
     env.step(12)
-    obs = env.step(88)[0]
+    obs = env.step(1)[0]
     encoder = ENCODERS["cross_attention"](env.observation_space, width=16)
     batch = {key: torch.tensor(v[None]) for key, v in obs.items()}
     expected = encoder(batch)
@@ -135,8 +135,11 @@ def test_past_attention_separates_current_and_padding(experiment):
     batch["history"][0, 0] = 0
     assert not torch.allclose(third[:, :16], encoder(batch)[:, :16])
 
-
-@pytest.mark.parametrize("variant", [None, "attention", "spectral", "upstream_axis", "attention17"])
+@pytest.mark.parametrize(
+    "variant",
+    [None, "attention", "spectral", "upstream_axis", "upstream_joint", "attention17",
+     "registry_features", "u01_axis"],
+)
 def test_ppo_smoke_reload_and_evaluation(experiment, tmp_path, variant):
     selected = Experiment.load(variant=variant)
     cfg = replace(experiment, encoder={**selected.encoder, "width": 16},
@@ -155,7 +158,8 @@ def test_ppo_smoke_reload_and_evaluation(experiment, tmp_path, variant):
         assert len(model.sem_schema["features"]) == 7
         assert model.sem_schema["actions"]["heads"] == ["dz", "dx", "dy", "stop"]
     else:
-        assert len(model.sem_schema["actions"]) == (13 if variant == "upstream_axis" else 125)
+        expected_actions = 13 if cfg.actions["mode"] == "axis" else 125
+        assert len(model.sem_schema["actions"]) == expected_actions
     assert "reward/base" in (output / "progress.csv").read_text()
     loaded_cfg, controller = load_controller(output / "model.zip")
     assert loaded_cfg == cfg

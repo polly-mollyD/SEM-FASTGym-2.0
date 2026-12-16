@@ -3,12 +3,7 @@
   "split": {"file": "configs/folds_cv5.json", "fold": 0},
   "max_steps": 25,
   "open_world_margin": 2,
-  "features": [
-    {"name": "upstream"},
-    {"name": "gradient"},
-    {"name": "tensor"},
-    {"name": "polar", "edges": [0.02, 0.06, 0.12, 0.24, 0.45], "sectors": 8, "window": true}
-  ],
+  "features": [{"name": "registry", "groups": ["U01"]}],
   "spectral_fit": null,
   "memory": {
     "channels": ["absolute", "first", "previous"],
@@ -16,7 +11,7 @@
     "epsilon": 1e-8,
     "floors": {}
   },
-  "actions": {"mode": "joint", "limit": 2},
+  "actions": {"mode": "axis", "limit": 2},
   "reward": {
     "step_penalty": 0.05,
     "invalid_action_penalty": 1.0,
@@ -46,7 +41,7 @@
       "gamma": 0.99,
       "gae_lambda": 0.95,
       "clip_range": 0.2,
-      "ent_coef": 0.01
+      "ent_coef": 0.05
     }
   },
   "evaluation": {
@@ -66,8 +61,26 @@
       "features": [{"name": "upstream"}],
       "actions": {"mode": "axis", "limit": 2}
     },
+    "u01_axis": {
+      "features": [{"name": "registry", "groups": ["U01"]}],
+      "actions": {"mode": "axis", "limit": 2}
+    },
+    "registry_features": {
+      "features": [{
+        "name": "registry",
+        "groups": [
+          "U01", "U02", "T01", "T02", "T03", "T04", "T05", "T06", "T07",
+          "F01", "F02", "F03", "F04", "F05", "F06"
+        ],
+        "scaling": "fixed",
+        "bands": [0.02, 0.06, 0.12, 0.24, 0.45],
+        "noise_multiplier": 3.0,
+        "epsilon": 1e-12
+      }]
+    },
     "upstream_joint": {
-      "features": [{"name": "upstream"}]
+      "features": [{"name": "upstream"}],
+      "actions": {"mode": "joint", "limit": 2}
     },
     "absolute_only": {
       "memory": {"channels": ["absolute"]}

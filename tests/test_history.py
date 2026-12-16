@@ -15,14 +15,18 @@ from sem_agent.env import HistoryEnv
 from sem_agent.features import FeatureExtractor, FeatureRecord
 from sem_agent.memory import EpisodeMemory
 from sem_fastgym import SEMFastGym
-from sem_fastgym.features import DEFAULT_POLAR_CONFIG, fft_polar_features
+from sem_fastgym.features import DEFAULT_POLAR_CONFIG, fft_polar_features, steer_lmin
 
 
 @pytest.fixture
 def cfg(synthetic_dataset):
-    return replace(Experiment.load(), dataset_root=str(synthetic_dataset),
-                   split={"train": ["vol_01", "vol_02"], "val": ["vol_03"]},
-                   max_steps=9, open_world_margin=None)
+    return replace(
+        Experiment.load(), dataset_root=str(synthetic_dataset),
+        split={"train": ["vol_01", "vol_02"], "val": ["vol_03"]},
+        max_steps=9, open_world_margin=None,
+        features=[{"name": "upstream"}],
+        actions={"mode": "joint", "limit": 2},
+    )
 
 
 def test_actions():
@@ -91,9 +95,20 @@ def test_configuration(cfg, tmp_path):
 
 def test_variant_selection():
     base = Experiment.load()
+    assert base.features == [{"name": "registry", "groups": ["U01"]}]
+    assert base.actions == {"mode": "axis", "limit": 2}
     axis = Experiment.load(variant="upstream_axis")
     assert axis.actions == {"mode": "axis", "limit": 2}
     assert axis.features == [{"name": "upstream"}]
+    u01 = Experiment.load(variant="u01_axis")
+    assert u01.actions == axis.actions
+    assert u01.features == [{"name": "registry", "groups": ["U01"]}]
+    registry = Experiment.load(variant="registry_features")
+    assert registry.actions == base.actions
+    assert registry.features[0]["name"] == "registry"
+    joint = Experiment.load(variant="upstream_joint")
+    assert joint.actions == {"mode": "joint", "limit": 2}
+    assert joint.features == [{"name": "upstream"}]
     assert axis.split == base.split and axis.training == base.training
     relative = Experiment.load(variant="relative_only")
     assert relative.memory["channels"] == ["first", "previous"]
@@ -105,7 +120,13 @@ def test_variant_selection():
 
 
 def test_features_shapes_and_validity():
-    extractor = FeatureExtractor(Experiment.load().features)
+    extractor = FeatureExtractor([
+        {"name": "upstream"},
+        {"name": "gradient"},
+        {"name": "tensor"},
+        {"name": "polar", "edges": [0.02, 0.06, 0.12, 0.24, 0.45],
+         "sectors": 8, "window": True},
+    ])
     rng = np.random.default_rng(42)
     for shape in ((16, 16), (87, 180), (160, 160), (388, 388)):
         for high in (2, 256):
@@ -122,6 +143,39 @@ def test_features_shapes_and_validity():
     for bad in (np.zeros((15, 20)), np.zeros((32, 32, 1)), np.full((32, 32), np.nan)):
         with pytest.raises(ValueError):
             extractor.extract(bad)
+
+
+def test_standalone_steer_lmin_feature():
+    image = np.random.default_rng(42).integers(0, 256, (64, 64), dtype=np.uint8)
+    extractor = FeatureExtractor([{"name": "steer_lmin"}])
+    record = extractor.extract(image)
+    assert extractor.names == ("steer_lmin_s2",)
+    assert record.values == pytest.approx((steer_lmin(image, sigma=2.0),))
+    assert record.valid == (True,)
+
+    flat = extractor.extract(np.zeros((64, 64), dtype=np.uint8))
+    assert flat.values == (0.0,)
+    assert flat.valid == (False,)
+    for sigma in (-1, float("nan"), True):
+        with pytest.raises(ValueError, match="sigma"):
+            FeatureExtractor([{"name": "steer_lmin", "sigma": sigma}])
+    with pytest.raises(ValueError, match="unique feature names"):
+        FeatureExtractor([{"name": "steer_lmin"}, {"name": "upstream"}])
+
+
+def test_registry_feature_group():
+    cfg = Experiment.load(variant="registry_features")
+    extractor = FeatureExtractor(cfg.features)
+    assert len(extractor.names) == 66
+    assert {"steer_lmin_s2", "polar_total", "energy_a7", "power_b3_a7",
+            "cos2", "sin2"} <= set(extractor.names)
+    assert {"qx", "qy", "cos2", "sin2"} <= extractor.signed
+    image = np.random.default_rng(42).integers(0, 256, (160, 160), dtype=np.uint8)
+    record = extractor.extract(image)
+    assert len(record.values) == len(record.valid) == 66
+    assert np.isfinite(record.values).all()
+    standalone = FeatureExtractor([{"name": "steer_lmin"}]).extract(image)
+    assert standalone.values == pytest.approx(record.values[:1])
 
 
 def test_blur_and_direction():
@@ -275,7 +329,7 @@ def test_fully_clamped_move_still_costs_a_frame(cfg):
 
 @pytest.mark.real_data
 def test_history_real_open_boundary():
-    cfg = Experiment.load()
+    cfg = Experiment.load(variant="upstream_joint")
     if not (Path(cfg.dataset_root) / "volumes.csv").is_file():
         pytest.skip("Extract SEM-FASTGym V1.0 to exercise the real simulator")
     env = HistoryEnv(cfg)

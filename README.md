@@ -33,14 +33,10 @@ flowchart LR
     O -.->|Policy update| P
 ```
 
-The default model uses **42 descriptors** per image. Two come from SEM-FASTGym
-(`steer_lmin_s2` and `polar_total`). The others measure gradient and Laplacian
-response, structure tensor eigenvalues and orientation, and polar Fourier power.
-
+The default model uses one descriptor per image, U01 (`steer_lmin_s2`).
 The masked MLP processes all acquired rows, a current-row indicator and the
-remaining budget. PPO selects one of **125 actions**. ID 0 means STOP. Each
-other action specifies one of the 124 nonzero combinations of integer steps
-from −2 through +2 on each axis. A single joint move produces one new image.
+remaining budget. PPO selects among 13 actions: STOP or a one- or two-step
+move in either direction along one axis.
 
 We use the original [SEM-FASTGym simulator](sem_fastgym/simulator.py) for image
 acquisition and its [benchmark](sem_fastgym/benchmark.py) for scoring.
@@ -176,7 +172,7 @@ two original descriptors.
 | To investigate | Compare |
 | --- | --- |
 | Joint moves versus one axis at a time | `upstream_joint` and `upstream_axis` |
-| Added gradient, tensor and Fourier features | Default and `upstream_joint` |
+| Registered U/T/F research feature bank | Default and `registry_features` |
 | Within-episode changes | Default, `absolute_only` and `relative_only` |
 | Paired Gaussian blur estimates | Default and `spectral` |
 | Cross-attention over previous measurements | Default and `attention` |

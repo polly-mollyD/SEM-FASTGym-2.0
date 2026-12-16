@@ -7,8 +7,17 @@ from hashlib import sha256
 
 import cv2
 import numpy as np
+from sem_research.features import (
+    FeatureConfig as RegistryFeatureConfig,
+    FeatureExtractor as RegistryFeatureExtractor,
+)
 
-from sem_fastgym.features import DEFAULT_POLAR_CONFIG, MIN_IMAGE_SIDE, fft_polar_features
+from sem_fastgym.features import (
+    DEFAULT_POLAR_CONFIG,
+    MIN_IMAGE_SIDE,
+    fft_polar_features,
+    steer_lmin,
+)
 
 
 @dataclass(frozen=True)
@@ -52,6 +61,39 @@ class Upstream:
 
     def compute(self, frame):
         return fft_polar_features(frame.gray, polar=DEFAULT_POLAR_CONFIG), frame.textured
+
+
+class SteerLMin:
+    signed = ()
+
+    def __init__(self, sigma=2.0):
+        if (isinstance(sigma, bool) or not isinstance(sigma, (int, float))
+                or not np.isfinite(sigma) or sigma < 0):
+            raise ValueError("steer_lmin sigma must be a finite nonnegative number")
+        self.sigma = float(sigma)
+        self.names = (f"steer_lmin_s{self.sigma:g}",)
+
+    def compute(self, frame):
+        return (steer_lmin(frame.gray, self.sigma),), frame.textured
+
+
+class Registry:
+    def __init__(self, groups, scaling="fixed", bands=(0.02, 0.06, 0.12, 0.24, 0.45),
+                 noise_multiplier=3.0, epsilon=1e-12):
+        config = RegistryFeatureConfig(
+            groups=tuple(groups), scaling=scaling, bands=tuple(bands),
+            noise_multiplier=noise_multiplier, epsilon=epsilon,
+        )
+        self.extractor = RegistryFeatureExtractor(config)
+        self.names = self.extractor.feature_names()
+        self.signed = frozenset(
+            scalar.name for scalar in self.extractor.schema.scalars
+            if scalar.transform == "difference"
+        )
+
+    def compute(self, frame):
+        record = self.extractor.extract(frame.gray)
+        return record.values, record.valid
 
 
 class Gradient:
@@ -129,8 +171,8 @@ class Polar:
         return np.bincount(bins, weights=power, minlength=len(self.names)), valid & frame.textured
 
 
-GROUPS = {"upstream": Upstream, "gradient": Gradient, "tensor": Tensor,
-          "polar": Polar, "contrast": Contrast}
+GROUPS = {"upstream": Upstream, "steer_lmin": SteerLMin, "registry": Registry,
+          "gradient": Gradient, "tensor": Tensor, "polar": Polar, "contrast": Contrast}
 
 
 class FeatureExtractor:
