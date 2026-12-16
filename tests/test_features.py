@@ -5,9 +5,9 @@ import numpy as np
 import pytest
 from scipy.ndimage import gaussian_filter
 
-from sem_agent.features import FeatureConfig, FeatureExtractor
-from sem_agent.features.registry import register
-from sem_agent.features.tensor import tensor
+from sem_research.features import FeatureConfig, FeatureExtractor
+from sem_research.features.registry import register
+from sem_research.features.tensor import tensor
 
 
 def noise(shape=(128, 160)):

@@ -22,9 +22,9 @@ $env:PYTHONPATH='src'
 $env:SEM_DATA='external/SEM-FASTGym/data/sem_fastgym_v1'
 $py='.\.venv\Scripts\python.exe'
 & $py -m pytest -q -rs --tb=short
-& $py -m sem_agent.feature_research.smoke
-& $py -m sem_agent.feature_research.audit --data $env:SEM_DATA
-& $py -m sem_agent.feature_research.smoke --data $env:SEM_DATA
+& $py -m sem_research.feature_research.smoke
+& $py -m sem_research.feature_research.audit --data $env:SEM_DATA
+& $py -m sem_research.feature_research.smoke --data $env:SEM_DATA
 ```
 
 Each run creates a new subdirectory under `outputs/`. Verify the printed run directories with `& $py scripts/verify_smoke.py <synthetic-directory> <real-directory>` after replacing the placeholders. The upstream test path workaround and ONNX check are documented in the audit.
@@ -32,7 +32,7 @@ Each run creates a new subdirectory under `outputs/`. Verify the printed run dir
 ## Acquisition-loop example
 
 ```python
-from sem_agent.features import FeatureConfig, FeatureExtractor
+from sem_research.features import FeatureConfig, FeatureExtractor
 
 extractor = FeatureExtractor(FeatureConfig.load("configs/features.yaml"))
 

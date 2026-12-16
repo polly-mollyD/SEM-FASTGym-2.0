@@ -4,8 +4,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from sem_agent.features import FeatureConfig, FeatureExtractor
-from sem_agent.feature_research.axis_sweeps import read_frames, sections, series
+from sem_research.features import FeatureConfig, FeatureExtractor
+from sem_research.feature_research.axis_sweeps import read_frames, sections, series
 
 
 @pytest.mark.parametrize("half", [3, 4, 5])

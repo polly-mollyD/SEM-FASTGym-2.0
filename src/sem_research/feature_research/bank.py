@@ -11,8 +11,8 @@ from time import perf_counter
 import cv2
 import numpy as np
 
-from sem_agent.features import FeatureConfig, FeatureExtractor
-from sem_agent.features.extractor import source_hash
+from sem_research.features import FeatureConfig, FeatureExtractor
+from sem_research.features.extractor import source_hash
 from .artifacts import checksum, environment, output_dir, write_json
 from .dataset import manifest
 

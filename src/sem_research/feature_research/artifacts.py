@@ -7,7 +7,7 @@ import platform
 import sys
 import uuid
 
-from sem_agent.features.base import REVISION
+from sem_research.features.base import REVISION
 
 
 def write_json(path, data):

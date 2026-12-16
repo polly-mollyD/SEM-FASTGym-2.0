@@ -10,7 +10,7 @@ A verified volume-to-specimen map is missing. Use volume-disjoint development co
 
 ## Stage 1
 
-The public [feature package](../src/sem_agent/features/__init__.py) implements U01–U02, T01–T07 and F01–F06. The [integration example](../README.md) was executed with first and subsequent observations. The default experiment uses 66 scalars and 66 masks. Registry order, schema round trips, content caching, missing comparisons, signed changes, masks, tensor identities, rotations, controlled blur, seeded sampling, matching, anchor arithmetic and simulator accounting have tests. U matches the pinned extractor at the float32 interface.
+The public [feature package](../src/sem_research/features/__init__.py) implements U01–U02, T01–T07 and F01–F06. The [integration example](../README.md) was executed with first and subsequent observations. The default experiment uses 66 scalars and 66 masks. Registry order, schema round trips, content caching, missing comparisons, signed changes, masks, tensor identities, rotations, controlled blur, seeded sampling, matching, anchor arithmetic and simulator accounting have tests. U matches the pinned extractor at the float32 interface.
 
 ### Final runs
 
@@ -78,10 +78,10 @@ $py='.\.venv\Scripts\python.exe'
 & $py external/SEM-FASTGym/scripts/afas_rl_v2.py --self-check
 & $py -m pytest -q -rs external/SEM-FASTGym/tests --tb=short
 .\scripts\test_upstream.ps1
-& $py -m sem_agent.feature_research.audit --data $env:SEM_DATA
+& $py -m sem_research.feature_research.audit --data $env:SEM_DATA
 & $py -m pytest -q -rs --tb=short
-& $py -m sem_agent.feature_research.smoke
-& $py -m sem_agent.feature_research.smoke --data $env:SEM_DATA
+& $py -m sem_research.feature_research.smoke
+& $py -m sem_research.feature_research.smoke --data $env:SEM_DATA
 & $py scripts/verify_smoke.py outputs/synthetic_20261215T221931Z_30c1a82f outputs/real_development_20261215T221935Z_912a75be
 git -C external/SEM-FASTGym status --short
 ```
@@ -109,7 +109,7 @@ $env:PYTHONPATH='src'
 $env:SEM_DATA='external/SEM-FASTGym/data/sem_fastgym_v1'
 $env:MPLCONFIGDIR="$env:TEMP/sem-mpl"
 $py='.\.venv\Scripts\python.exe'
-& $py -m sem_agent.feature_research.axis_sweeps --data $env:SEM_DATA --volume vol_03
+& $py -m sem_research.feature_research.axis_sweeps --data $env:SEM_DATA --volume vol_03
 & $py -m pytest -q -rs --tb=short
 ```
 
@@ -136,10 +136,10 @@ $env:SEM_DATA='external/SEM-FASTGym/data/sem_fastgym_v1'
 $py='.\.venv\Scripts\python.exe'
 $env:OPENBLAS_NUM_THREADS='1'
 $env:OMP_NUM_THREADS='1'
-& $py -u -m sem_agent.feature_research.bank --data $env:SEM_DATA --workers 8
+& $py -u -m sem_research.feature_research.bank --data $env:SEM_DATA --workers 8
 $bank='outputs/bank_20261215T232454Z_10379140'
-& $py -u -m sem_agent.feature_research.database --bank $bank --data $env:SEM_DATA
-& $py -u -m sem_agent.feature_research.sensitivity --bank $bank --data $env:SEM_DATA
+& $py -u -m sem_research.feature_research.database --bank $bank --data $env:SEM_DATA
+& $py -u -m sem_research.feature_research.sensitivity --bank $bank --data $env:SEM_DATA
 $db='outputs/database_20261215T232756Z_3165ab5a'
 $run='outputs/sensitivity_fold0_20261215T232919Z_d8fe5fb1'
 & $py scripts/check_sensitivity.py --db $db --run $run --data $env:SEM_DATA

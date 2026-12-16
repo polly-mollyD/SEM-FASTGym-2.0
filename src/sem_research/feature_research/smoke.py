@@ -9,7 +9,7 @@ from time import perf_counter
 import numpy as np
 import yaml
 
-from sem_agent.features import FeatureConfig, FeatureExtractor
+from sem_research.features import FeatureConfig, FeatureExtractor
 from .artifacts import checksum, environment, output_dir, write_json
 from .dataset import grid_for, sample, split
 from .evaluation import matched_check

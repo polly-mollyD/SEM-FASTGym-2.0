@@ -6,11 +6,11 @@ import numpy as np
 import pytest
 import yaml
 
-from sem_agent.features import FeatureConfig, FeatureExtractor
-from sem_agent.feature_research import smoke
-from sem_agent.feature_research.dataset import SyntheticGrid, folds_from, sample, split
-from sem_agent.feature_research.evaluation import episode
-from sem_agent.feature_research.regression import command, metrics
+from sem_research.features import FeatureConfig, FeatureExtractor
+from sem_research.feature_research import smoke
+from sem_research.feature_research.dataset import SyntheticGrid, folds_from, sample, split
+from sem_research.feature_research.evaluation import episode
+from sem_research.feature_research.regression import command, metrics
 
 UPSTREAM = Path("external/SEM-FASTGym")
 FOLDS = UPSTREAM / "configs/folds_cv5.json"
@@ -78,8 +78,8 @@ def test_official_start_sampling_matches_pinned_benchmark():
 
 
 def test_equal_observations_ignore_evaluator_labels_and_reset():
-    from sem_agent.feature_research.evaluation import RidgeController
-    from sem_agent.feature_research.regression import estimator
+    from sem_research.feature_research.evaluation import RidgeController
+    from sem_research.feature_research.regression import estimator
     ext = FeatureExtractor(FeatureConfig(groups=("T01",)))
     model = estimator(10).fit(np.zeros((2, 2)), np.array([[0, 1, 0], [0, 1, 0]]))
     histories = []

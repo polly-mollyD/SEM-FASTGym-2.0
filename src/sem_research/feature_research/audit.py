@@ -11,7 +11,7 @@ import zipfile
 
 import numpy as np
 
-from sem_agent.features.base import REVISION
+from sem_research.features.base import REVISION
 from .artifacts import checksum, environment, output_dir, write_json
 from .dataset import folds_from, manifest, sample
 

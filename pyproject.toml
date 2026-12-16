@@ -64,7 +64,7 @@ sem_fastgym = ["data/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["."]
+pythonpath = [".", "src"]
 markers = [
     "real_data: test requires the extracted SEM-FASTGym V1.0 dataset under data/sem_fastgym_v1",
 ]

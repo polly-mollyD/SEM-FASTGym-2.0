@@ -13,9 +13,9 @@ import matplotlib.pyplot as plt
 from matplotlib.colors import LinearSegmentedColormap, Normalize, TwoSlopeNorm
 import numpy as np
 
-from sem_agent.feature_research.artifacts import checksum, output_dir, write_json
-from sem_agent.feature_research.database import open_bank, read_json, volume
-from sem_agent.feature_research.sensitivity import AXES, plane
+from sem_research.feature_research.artifacts import checksum, output_dir, write_json
+from sem_research.feature_research.database import open_bank, read_json, volume
+from sem_research.feature_research.sensitivity import AXES, plane
 
 INK = "#14334A"
 GRAY = "#425F73"

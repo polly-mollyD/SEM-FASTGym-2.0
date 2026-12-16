@@ -10,7 +10,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from PIL import Image
 
-from sem_agent.features import FeatureConfig, FeatureExtractor
+from sem_research.features import FeatureConfig, FeatureExtractor
 from .artifacts import checksum, environment, output_dir, write_json
 from .dataset import manifest, split
 

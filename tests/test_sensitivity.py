@@ -1,9 +1,9 @@
 import numpy as np
 import pytest
 
-from sem_agent.feature_research.bank import ordered_labels
-from sem_agent.feature_research.sensitivity import interactions, measures, plane, maps_row
-from sem_agent.features import FeatureExtractor
+from sem_research.feature_research.bank import ordered_labels
+from sem_research.feature_research.sensitivity import interactions, measures, plane, maps_row
+from sem_research.features import FeatureExtractor
 
 
 def lattice():
