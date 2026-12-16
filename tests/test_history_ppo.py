@@ -121,6 +121,9 @@ def test_ppo_smoke_reload_and_evaluation(experiment, tmp_path, variant):
                   evaluation=replace(experiment.evaluation, baselines=[]))
     output = tmp_path / "training"
     model = train(cfg, output)
+    row = json.loads((output / "tracker.json").read_text())
+    assert row["status"] == "Completed" and row["run_id"] == model.sem_run_id
+    assert (row["actual_timesteps"], row["actual_rollouts"], row["optimizer_updates"]) == (16, 2, 4)
     assert model.num_timesteps == 16
     assert len(model.sem_schema["actions"]) == (13 if variant == "upstream_axis" else 125)
     assert "reward/base" in (output / "progress.csv").read_text()
@@ -139,3 +142,18 @@ def test_ppo_smoke_reload_and_evaluation(experiment, tmp_path, variant):
     assert summary["ppo"]["n_episodes"] == 4
     with pytest.raises(FileNotFoundError, match="checkpoint"):
         load_controller(tmp_path / "missing.zip")
+
+
+def test_primary_once(experiment, tmp_path, monkeypatch):
+    from sem_agent.evaluate import main
+    run = tmp_path / "run"
+    train(experiment, run, owner="test", hypothesis="fixture")
+    output = run / "eval"
+    monkeypatch.setattr("sys.argv", ["evaluate", "--model", str(run / "model.zip"),
+                                    "--primary", "--output", str(output), "--baselines"])
+    main()
+    row = json.loads((run / "tracker.json").read_text())
+    assert row["n_episodes"] == 4
+    assert row["mean_acquisitions"] == json.loads((output / "ppo.benchmark.json").read_text())["mean_steps"]
+    with pytest.raises(ValueError, match="already recorded"):
+        main()

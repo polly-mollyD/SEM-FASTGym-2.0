@@ -3,6 +3,8 @@
 import argparse
 import csv
 import hashlib
+from contextlib import nullcontext
+from time import perf_counter
 from dataclasses import asdict, replace
 from pathlib import Path
 
@@ -12,6 +14,7 @@ from sem_fastgym import evaluate_controller
 
 from .config import DEFAULT_CONFIG, Experiment, write_json
 from .controllers import BASELINES, Episode
+from .tracker import git_revision, primary_evaluation
 
 
 def benchmark(controller, cfg: Experiment, output: Path, name: str):
@@ -31,13 +34,17 @@ def benchmark(controller, cfg: Experiment, output: Path, name: str):
             "simulator_ms": 1000 * episode.simulator_seconds,
         })
 
+    start = perf_counter()
     result = evaluate_controller(
         drive, cfg.dataset_root, volumes=cfg.volumes(settings.split),
         max_steps=cfg.max_steps, open_world_margin=cfg.open_world_margin,
         max_starts_per_volume=settings.starts_per_volume, seed=settings.seed,
         save_csv=output / f"{name}.csv",
     )
+    elapsed = perf_counter() - start
+    write_json(output / f"{name}.benchmark.json", result)
     episodes = result.pop("episodes")
+    result["evaluation_seconds"] = elapsed
     if len(stats) != len(episodes):
         raise RuntimeError(f"Incomplete episode log for {name}")
     for row, extra in zip(episodes, stats):
@@ -107,6 +114,7 @@ def main():
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--config", type=Path, default=DEFAULT_CONFIG, help="Baselines only")
     source.add_argument("--model", type=Path, help="Saved PPO zip with embedded configuration")
+    parser.add_argument("--primary", action="store_true", help="Attach this evaluation to the training run")
     parser.add_argument("--output", type=Path, required=True, help="New results directory")
     parser.add_argument("--dataset-root", type=str)
     parser.add_argument("--split", choices=["val", "test"])
@@ -115,6 +123,8 @@ def main():
     starts.add_argument("--starts-per-volume", type=int)
     starts.add_argument("--exhaustive", action="store_true")
     args = parser.parse_args()
+    if args.primary and (not args.model or args.model.name != "model.zip"):
+        parser.error("--primary requires --model <training directory>/model.zip")
     controller = None
     if args.model:
         from .ppo import load_controller
@@ -128,13 +138,20 @@ def main():
     if args.exhaustive:
         overrides["starts_per_volume"] = None
     cfg = replace(cfg, evaluation=replace(cfg.evaluation, **overrides))
-    evaluate(cfg, args.output, controller)
-    if args.model:
+    if not args.model:
+        evaluate(cfg, args.output)
+        return
+    model = controller.policy.model
+    run_id = getattr(model, "sem_run_id", None)
+    with (primary_evaluation(args.model.parent, args.output, cfg, run_id)
+          if args.primary else nullcontext()):
         with args.model.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        summary = evaluate(cfg, args.output, controller)
         write_json(args.output / "checkpoint.json", {
             "path": str(args.model), "sha256": digest,
-            "transitions": controller.policy.model.num_timesteps,
+            "transitions": model.num_timesteps, "run_id": run_id, "revision": git_revision(),
+            "evaluation_seconds": summary["ppo"]["evaluation_seconds"],
         })
 
 
