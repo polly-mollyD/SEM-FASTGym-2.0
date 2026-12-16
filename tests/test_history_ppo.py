@@ -112,7 +112,9 @@ def test_matched_reference_and_metrics(experiment, tmp_path):
     assert json.loads((output / "summary.json").read_text()) == summary
 
 
-@pytest.mark.parametrize("variant", [None, "attention", "spectral", "upstream_axis"])
+@pytest.mark.parametrize(
+    "variant", [None, "attention", "spectral", "upstream_axis", "registry_features", "u01_axis"]
+)
 def test_ppo_smoke_reload_and_evaluation(experiment, tmp_path, variant):
     selected = Experiment.load(variant=variant)
     cfg = replace(experiment, encoder={**selected.encoder, "width": 16},
@@ -125,7 +127,8 @@ def test_ppo_smoke_reload_and_evaluation(experiment, tmp_path, variant):
     assert row["status"] == "Completed" and row["run_id"] == model.sem_run_id
     assert (row["actual_timesteps"], row["actual_rollouts"], row["optimizer_updates"]) == (16, 2, 4)
     assert model.num_timesteps == 16
-    assert len(model.sem_schema["actions"]) == (13 if variant == "upstream_axis" else 125)
+    assert len(model.sem_schema["actions"]) == (13 if variant in ("upstream_axis", "u01_axis")
+                                                  else 125)
     assert "reward/base" in (output / "progress.csv").read_text()
     loaded_cfg, controller = load_controller(output / "model.zip")
     assert loaded_cfg == cfg

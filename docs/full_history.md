@@ -80,6 +80,8 @@ To override `training.ppo` inside a variant, provide the full PPO options there.
 | --- | --- |
 | omitted | Upstream pair, gradient, tensor and polar groups, all memory channels, masked MLP and joint ±2 |
 | `upstream_axis` | Upstream descriptors alone and the authors' 13-action ordering |
+| `u01_axis` | Registry U01 (`steer_lmin_s2`) alone with the 13-action ordering |
+| `registry_features` | All 66 registered U/T/F descriptors with the default joint action set |
 | `upstream_joint` | Upstream descriptors alone and the full joint action table |
 | `absolute_only` | Remove the two within-episode difference channels |
 | `relative_only` | Use only first-frame and previous-frame changes |
@@ -90,6 +92,10 @@ For example, compare the action sets by running `upstream_axis` and `upstream_jo
 with the same training seed, then compare `upstream_joint` with the default to isolate
 the additional descriptors. The three experiments retain full memory. The plain47 ONNX
 reference has its own architecture, training set and training budget.
+`u01_axis` isolates the upstream U01 scalar through the research registry adapter.
+`registry_features` passes the U/T/F blocks from `configs/features.yaml` through the
+research extractor; see the feature research README for its scaling, masks and FFT noise
+threshold details.
 
 ```powershell
 foreach ($variant in "upstream_axis", "upstream_joint", "spectral", "attention") {
@@ -140,8 +146,8 @@ Train a fresh model after changing its inputs, encoder, budget or action table.
   and axial sectors modulo π. Angle zero is the image column direction, positive toward
   increasing rows. `contrast` adds standard deviation and clipping fraction.
 - Each fresh image adds one immutable raw record with the observed relative position,
-  values and validity flags. The default has 42 scalar descriptors. Each of the
-  absolute, first and previous channels carries 42 values and 42 validity flags.
+  values and validity flags. The default has one scalar descriptor. Each of the
+  absolute, first and previous channels carries one value and one validity flag.
   With three position coordinates, `history` is 25 × 255. `mask`, one-hot `current`
   and normalized remaining `budget` are separate float32 arrays. Padding is masked
   before the first learned operation. Current and past rows never use future observations.

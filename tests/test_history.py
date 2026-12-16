@@ -15,7 +15,7 @@ from sem_agent.env import HistoryEnv
 from sem_agent.features import FeatureExtractor, FeatureRecord
 from sem_agent.memory import EpisodeMemory
 from sem_fastgym import SEMFastGym
-from sem_fastgym.features import DEFAULT_POLAR_CONFIG, fft_polar_features
+from sem_fastgym.features import DEFAULT_POLAR_CONFIG, fft_polar_features, steer_lmin
 
 
 @pytest.fixture
@@ -70,6 +70,12 @@ def test_variant_selection():
     axis = Experiment.load(variant="upstream_axis")
     assert axis.actions == {"mode": "axis", "limit": 2}
     assert axis.features == [{"name": "upstream"}]
+    u01 = Experiment.load(variant="u01_axis")
+    assert u01.actions == axis.actions
+    assert u01.features == [{"name": "registry", "groups": ["U01"]}]
+    registry = Experiment.load(variant="registry_features")
+    assert registry.actions == base.actions
+    assert registry.features[0]["name"] == "registry"
     assert axis.split == base.split and axis.training == base.training
     relative = Experiment.load(variant="relative_only")
     assert relative.memory["channels"] == ["first", "previous"]
@@ -98,6 +104,39 @@ def test_features_shapes_and_validity():
     for bad in (np.zeros((15, 20)), np.zeros((32, 32, 1)), np.full((32, 32), np.nan)):
         with pytest.raises(ValueError):
             extractor.extract(bad)
+
+
+def test_standalone_steer_lmin_feature():
+    image = np.random.default_rng(42).integers(0, 256, (64, 64), dtype=np.uint8)
+    extractor = FeatureExtractor([{"name": "steer_lmin"}])
+    record = extractor.extract(image)
+    assert extractor.names == ("steer_lmin_s2",)
+    assert record.values == pytest.approx((steer_lmin(image, sigma=2.0),))
+    assert record.valid == (True,)
+
+    flat = extractor.extract(np.zeros((64, 64), dtype=np.uint8))
+    assert flat.values == (0.0,)
+    assert flat.valid == (False,)
+    for sigma in (-1, float("nan"), True):
+        with pytest.raises(ValueError, match="sigma"):
+            FeatureExtractor([{"name": "steer_lmin", "sigma": sigma}])
+    with pytest.raises(ValueError, match="unique feature names"):
+        FeatureExtractor([{"name": "steer_lmin"}, {"name": "upstream"}])
+
+
+def test_registry_feature_group():
+    cfg = Experiment.load(variant="registry_features")
+    extractor = FeatureExtractor(cfg.features)
+    assert len(extractor.names) == 66
+    assert {"steer_lmin_s2", "polar_total", "energy_a7", "power_b3_a7",
+            "cos2", "sin2"} <= set(extractor.names)
+    assert {"qx", "qy", "cos2", "sin2"} <= extractor.signed
+    image = np.random.default_rng(42).integers(0, 256, (160, 160), dtype=np.uint8)
+    record = extractor.extract(image)
+    assert len(record.values) == len(record.valid) == 66
+    assert np.isfinite(record.values).all()
+    standalone = FeatureExtractor([{"name": "steer_lmin"}]).extract(image)
+    assert standalone.values == pytest.approx(record.values[:1])
 
 
 def test_blur_and_direction():
