@@ -143,9 +143,11 @@ Run the `attention17` variant with a fresh output directory for each experiment.
 The upstream group supplies `steer_lmin_s2` and `polar_total`. The tensor group
 adds `lambda_min`, `lambda_max`, `anisotropy`, `axial_cos` and `axial_sin`.
 Each row contains relative Z/X/Y, the seven transformed measurements, changes
-from the first and previous images, and validity flags. The current row queries
-all earlier acquisitions. The MLP receives the 64-value attention result
-(zeros on reset), the current 45-value row and the remaining budget.
+from the first and previous images, and validity flags by default. Set
+`memory.validity_flags` to `false` in the config to omit those columns; invalid
+measurements still contribute zero values. The current row queries all earlier
+acquisitions. The MLP receives the 64-value attention result (zeros on reset),
+the current 45-value row by default and the remaining budget.
 
 PPO samples four categorical heads. Each of Z, X and Y chooses a delta from
 −2 through +2. The fourth head chooses acquire or STOP. STOP ignores all

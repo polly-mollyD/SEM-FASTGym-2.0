@@ -20,11 +20,15 @@ class EpisodeMemory:
     """Raw records never change. The policy only sees observed rows and remaining budget."""
 
     def __init__(self, names, signed, max_steps: int, *, paired_names=(),
-                 channels=("absolute", "first", "previous"), epsilon=1e-8, floors=None):
+                 channels=("absolute", "first", "previous"), epsilon=1e-8, floors=None,
+                 validity_flags=True):
         self.names = tuple(names)
         self.max_steps = max_steps
         self.channels = tuple(channels)
         self.paired_names = tuple(paired_names)
+        if type(validity_flags) is not bool:
+            raise ValueError("validity_flags must be a Boolean")
+        self.validity_flags = validity_flags
         if (not channels or not set(channels) <= {"absolute", "first", "previous"}
                 or len(set(channels)) != len(channels)):
             raise ValueError(f"Unknown, empty or duplicate memory channels {channels!r}")
@@ -35,12 +39,13 @@ class EpisodeMemory:
         if not np.all(np.isfinite(self._floor) & (self._floor > 0)):
             raise ValueError("Log floors must be finite and positive")
         self._positive = np.array([n not in signed for n in names])
+        kinds = ("value", "valid") if self.validity_flags else ("value",)
         self.columns = ("z", "x", "y") + tuple(
             f"{channel}.{kind}.{name}" for channel in self.channels
-            for kind in ("value", "valid") for name in self.names
+            for kind in kinds for name in self.names
         )
         self._single_width = len(self.columns)
-        self.columns += tuple(f"paired.{kind}.{name}" for kind in ("value", "valid")
+        self.columns += tuple(f"paired.{kind}.{name}" for kind in kinds
                               for name in self.paired_names)
         self.space = spaces.Dict({
             "history": spaces.Box(-np.inf, np.inf, (max_steps, len(self.columns)), np.float32),
@@ -92,12 +97,19 @@ class EpisodeMemory:
                 data = np.diff(values, axis=0, prepend=values[:1])
                 flags = np.zeros_like(valid)
                 flags[1:] = valid[1:] & valid[:-1]
-            columns.extend((np.where(flags, data, 0), flags))
+            columns.append(np.where(flags, data, 0))
+            if self.validity_flags:
+                columns.append(flags)
         history[:n, 3:self._single_width] = np.concatenate(columns, axis=1)
         if self.paired_names:
             # Already relative to a reference. Never take a second log or difference.
-            history[:n, self._single_width:] = [r.paired.values + r.paired.valid
-                                                for r in self._records]
+            paired_values = np.array([r.paired.values for r in self._records], np.float32)
+            paired_valid = np.array([r.paired.valid for r in self._records], np.float32)
+            if self.validity_flags:
+                paired_values = np.concatenate((paired_values, paired_valid), axis=1)
+            else:
+                paired_values = np.where(paired_valid, paired_values, 0)
+            history[:n, self._single_width:] = paired_values
         if not np.isfinite(history[:n]).all():
             raise ValueError("Non-finite float32 observation")
         mask = np.zeros(self.max_steps, np.float32)
