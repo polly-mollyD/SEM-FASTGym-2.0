@@ -67,11 +67,16 @@ def test_factorized_moves_and_repeat(cfg):
 
 
 def test_configuration(cfg, tmp_path):
+    assert cfg.memory["validity_flags"] is True
     small = replace(cfg, features=[{"name": "contrast"}, {"name": "upstream"}],
                     memory={"channels": ["first"]}, actions={"mode": "axis", "limit": 1})
     env = HistoryEnv(small)
     assert env.action_space.n == 7
     assert env.observation_space["history"].shape == (9, 3 + 2 * 4)
+    without_validity = HistoryEnv(replace(
+        small, memory={"channels": ["first"], "validity_flags": False}
+    ))
+    assert without_validity.observation_space["history"].shape == (9, 3 + 4)
     assert env.observer.extractor.names[-2:] == DEFAULT_POLAR_CONFIG.feature_names
     for groups in ([], [{"name": "bad"}], [{"name": "gradient"}] * 2):
         with pytest.raises(ValueError):
@@ -162,6 +167,34 @@ def test_causal_memory():
     assert view["mask"].sum() == 8 and np.flatnonzero(view["current"]).tolist() == [7]
     m.reset()
     assert m.records == ()
+
+
+def test_memory_without_validity_flags():
+    m = EpisodeMemory(
+        ("measurement",), set(), 3, channels=("absolute", "first", "previous"),
+        paired_names=("fit",), validity_flags=False,
+    )
+    m.append((0, 0, 0), FeatureRecord((0,), (True,)), FeatureRecord((12,), (False,)))
+    m.append((0, 1, 0), FeatureRecord((0,), (True,)), FeatureRecord((3,), (True,)))
+    m.append((0, 2, 0), FeatureRecord((5,), (False,)), FeatureRecord((9,), (False,)))
+    view = m.policy_view()
+
+    assert m.columns == (
+        "z", "x", "y",
+        "absolute.value.measurement", "first.value.measurement",
+        "previous.value.measurement", "paired.value.fit",
+    )
+    assert view["history"].shape == (3, 7)
+    np.testing.assert_allclose(
+        view["history"][0, 3:], [np.log(1e-8), 0, 0, 0]
+    )
+    np.testing.assert_allclose(view["history"][1, 3:6], [np.log(1e-8), 0, 0])
+    np.testing.assert_array_equal(view["history"][2, 3:], [0, 0, 0, 0])
+    assert view["history"][1, 6] == 3
+
+    for invalid in ("yes", 0, None):
+        with pytest.raises(ValueError, match="validity_flags"):
+            EpisodeMemory(("measurement",), set(), 1, validity_flags=invalid)
 
 
 def test_safe_history_and_clamping(cfg):

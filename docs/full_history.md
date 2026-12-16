@@ -140,15 +140,19 @@ Train a fresh model after changing its inputs, encoder, budget or action table.
   and axial sectors modulo π. Angle zero is the image column direction, positive toward
   increasing rows. `contrast` adds standard deviation and clipping fraction.
 - Each fresh image adds one immutable raw record with the observed relative position,
-  values and validity flags. The default has 42 scalar descriptors. Each of the
-  absolute, first and previous channels carries 42 values and 42 validity flags.
-  With three position coordinates, `history` is 25 × 255. `mask`, one-hot `current`
-  and normalized remaining `budget` are separate float32 arrays. Padding is masked
-  before the first learned operation. Current and past rows never use future observations.
+  values and validity flags. The default has 42 scalar descriptors. By default, each
+  of the absolute, first and previous channels carries 42 values and 42 validity flags.
+  With three position coordinates, `history` is 25 × 255. Set
+  `memory.validity_flags` to `false` to omit validity columns (including paired spectral
+  flags); invalid values remain zero and `history` becomes 25 × 129 for this config.
+  `mask`, one-hot `current` and normalized remaining `budget` are separate float32
+  arrays. Padding is masked before the first learned operation. Current and past rows
+  never use future observations.
 - Nonnegative values use `log(max(q, 0) + epsilon)`. `memory.floors` overrides epsilon
   by feature name. Signed axial components stay linear. Differences subtract the
   transformed initial or previous values. Missing comparisons and invalid channels
-  are zero with a validity flag. Only the current episode supplies references.
+  are zero; with validity flags enabled, their flags are also exposed. Only the current
+  episode supplies references.
 - The optional `spectral_fit` compares log FFT magnitudes at the same frequencies with
   the first and/or previous frame. It fits signed ΔΣxx, ΔΣxy, ΔΣyy and a log-gain
   intercept via robust least squares with the amplitude factor −2π². It reports RMS

@@ -12,6 +12,7 @@
   "spectral_fit": null,
   "memory": {
     "channels": ["absolute", "first", "previous"],
+    "validity_flags": true,
     "epsilon": 1e-8,
     "floors": {}
   },
