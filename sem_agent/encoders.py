@@ -73,5 +73,41 @@ class PastAttention(BaseFeaturesExtractor):
         return torch.cat((memory, current, obs["budget"]), dim=1)
 
 
+def baseline_config(obs, mean, std):
+    """Original plain trajectory layout from absolute log U01/U02 history."""
+    rows = obs["history"]
+    batch = torch.arange(rows.shape[0], device=rows.device)
+    last = obs["mask"].sum(1).long().clamp_min(1) - 1
+    position = rows[:, :, :3]
+    values = rows[:, :, 3:5]
+    now = values[batch, last]
+    offset = position - position[batch, last][:, None]
+    change = values - now[:, None]
+    parts = [(now - mean) / std, now - values[:, 0]]
+    times = torch.arange(rows.shape[1], device=rows.device)
+    for direction in ((-1, 0, 0), (1, 0, 0), (0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1)):
+        match = (offset == offset.new_tensor(direction)).all(-1) & (times < last[:, None])
+        latest = times.expand_as(match).masked_fill(~match, -1).max(1).values
+        seen = (latest >= 0)[:, None]
+        parts.extend((seen, change[batch, latest.clamp_min(0)] * seen))
+    for age in range(1, 6):
+        index = (last - age).clamp_min(0)
+        present = (last >= age)[:, None]
+        parts.extend((change[batch, index] * present, offset[batch, index] * present))
+    return torch.cat(parts, dim=1)
+
+
+class Plain47(BaseFeaturesExtractor):
+    def __init__(self, observation_space, mean, std):
+        super().__init__(observation_space, features_dim=47)
+        if len(mean) != 2 or len(std) != 2 or min(std) <= 0:
+            raise ValueError("plain47 requires two means and two positive standard deviations")
+        self.register_buffer("mean", torch.tensor(mean, dtype=torch.float32))
+        self.register_buffer("std", torch.tensor(std, dtype=torch.float32) + 1e-8)
+
+    def forward(self, obs):
+        return baseline_config(obs, self.mean, self.std)
+
+
 ENCODERS = {"masked_mlp": MaskedMLP, "cross_attention": CrossAttention,
-            "past_attention": PastAttention}
+            "past_attention": PastAttention, "baseline_config": Plain47, "plain47": Plain47}
