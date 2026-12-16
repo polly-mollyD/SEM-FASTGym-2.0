@@ -45,8 +45,8 @@ measure next and how to judge it.
    rotation, valid range (issue #4). Only the sign reversal has been measured so far.
 3. **Metrics not yet implemented anywhere:** `noise` (Immerkaer, above-cutoff spectral plateau),
    edge widths (optional), pairwise covariance fit validated on real adjacent frames.
-4. **Offset-target normalisation across volumes.** Step sizes differ per volume (Z 20-80, stigmator
-   60-180 DAC) and magnification is blank for vol_01-07, so one lattice step is not the same physical
+4. **Offset-target normalisation across volumes.** Step sizes differ per volume (Z 8-80, stigmator
+   8-180 DAC per `volumes.csv`) and magnification is blank for vol_01-07, so one lattice step is not the same physical
    change everywhere. Decide how targets and errors are reported and whether a training-only per-axis
    scale is allowed (the policy must not read DAC or magnification at inference, per `AGENT.md`).
 5. **Supervised estimator with uncertainty**, cross-fitted, then a stand-alone stop rule.
