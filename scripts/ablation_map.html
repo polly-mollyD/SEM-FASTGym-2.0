@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="ru">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SEM · Наборы и вклад признаков</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#152945;--muted:#50647c;--paper:#f3f6f9;--line:#d5dfe6;--sea:#006b65}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.48 system-ui,Arial,sans-serif}
+main{width:min(1360px,97%);margin:0 auto;padding:24px 12px}
+h1,h2,p{margin:0}h1{font-size:clamp(23px,3vw,34px);letter-spacing:-.03em}h2{font-size:18px}
+p{margin:6px 0;color:var(--muted)}
+mark{background:none;color:var(--sea);font-size:12px;letter-spacing:.13em;font-weight:720}
+button,select{font:inherit;color:inherit;cursor:pointer;background:white;border-radius:8px;border:1px solid var(--line);padding:7px 10px;max-width:100%}
+button[aria-pressed=true]{background:var(--ink);color:white;border-color:var(--ink)}
+button:focus-visible,select:focus-visible{outline:3px solid #e8a345}
+nav,.controls,.head,.legend{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+nav{margin:18px 0 12px}nav button{font-weight:620}
+.controls{margin:10px 0;align-items:end;gap:12px}
+.controls label{display:grid;gap:4px;max-width:100%;font-size:12px;font-weight:620;color:var(--muted)}
+select{font-size:14px;color:var(--ink);font-weight:500}
+section,aside,details{background:white;border:1px solid var(--line);padding:16px;border-radius:12px}
+section,aside{min-width:0}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:14px;align-items:start}
+aside{position:sticky;top:10px}
+aside p{font-size:13px;margin:9px 0}aside h2{overflow-wrap:anywhere}
+.head{justify-content:space-between}
+.small{font-size:12.5px;color:var(--muted)}
+.scroll{overflow:auto;max-height:73vh;margin-top:12px}
+table{width:100%;border-spacing:2px;white-space:nowrap;font-variant-numeric:tabular-nums;font-size:13.5px}
+th,td{text-align:right;padding:7px 9px}
+th:first-child,td:first-child{text-align:left}
+thead th{position:sticky;top:0;z-index:2;background:#e8eef5;font-size:12px;vertical-align:bottom}
+tbody tr:nth-child(odd){background:#f5f8fa}
+tbody tr.selected td:first-child{box-shadow:inset 4px 0 var(--sea);font-weight:700;background:#e2f2ef}
+tbody tr:hover td:first-child{background:#e2f2ef}
+td button{background:none;text-align:left;border:none;padding:0;width:100%;font-size:inherit}
+th button{border:0;background:transparent;padding:0;font:inherit;text-align:inherit}
+.detailrow{display:flex;justify-content:space-between;align-items:baseline;gap:6px;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px}
+.detailrow b{font-variant-numeric:tabular-nums;text-align:right}
+.names{overflow-wrap:anywhere;font-size:12px;font-family:ui-monospace,monospace;color:var(--muted);max-height:150px;overflow:auto}
+summary{cursor:pointer;font-weight:650}details{margin-top:16px}footer{margin-top:15px;color:var(--muted);font-size:13px}
+a{color:var(--sea)}[hidden]{display:none!important}
+#corr{max-width:920px;margin:0 auto}canvas{width:100%;display:block;touch-action:pan-y;cursor:crosshair}
+.legend{font-size:12px;color:var(--muted);margin:8px 0}
+.legend span{padding:3px 6px;border-radius:3px}
+#caption{font-size:14px}
+@media(max-width:990px){.layout{grid-template-columns:1fr}aside{position:static;grid-row:1}aside .detailrow{display:inline-flex;gap:10px;margin-right:14px;padding:5px 0}aside p{margin:6px 0}.scroll{max-height:68vh}}
+@media(max-width:560px){main{padding:15px 3px}aside,section,details{padding:10px}.controls{gap:7px}body{font-size:14px}th,td{padding:8px 5px}select,button{min-height:40px}}
+</style></head>
+<body>
+<main>
+<mark>SEM-FASTGYM · 2.2 / 2.3</mark>
+<h1>Какие признаки помогают выбрать направление?</h1>
+<p>40 томов · 22 442 пары реальных кадров · второй кадр после шага +1 по Z · одинаковые старты</p>
+<nav id="tabs"></nav>
+<div class="controls">
+<label id="l0">Проверка<select id="protocol"><option value="official">Официальные разбиения</option><option value="session">По группам сессий</option></select></label>
+<label id="l1">Классификатор<select id="model"><option value="ExtraTrees">Extra Trees</option><option value="Logistic">Логистическая регрессия</option></select></label>
+<label id="l2">Измерения<select id="arm"><option value="combined">Оба кадра и изменение</option><option value="single">Только первый кадр</option><option value="change">Только изменение</option><option value="absolute">Два исходных значения</option></select></label>
+<label id="l3">Ось<select id="axis"><option value="Z">Z · фокус</option><option value="X">X · стигматор</option><option value="Y">Y · стигматор</option></select></label>
+<label id="l4">Вариант<select id="kind"></select></label>
+<label id="l5">Признак по вертикали<select id="ci"></select></label>
+<label id="l6">Признак по горизонтали<select id="cj"></select></label>
+</div>
+<div class="layout">
+<section>
+<div class="head"><h2 id="title"></h2><span class="small" id="units"></span></div>
+<p id="caption"></p>
+<div id="legend" class="legend"></div>
+<div id="corr" hidden><canvas id="matrix" width="1160" height="1160"></canvas></div>
+<div id="grid" class="scroll"><table><thead id="thead"></thead><tbody id="tbody"></tbody></table></div>
+</section>
+<aside aria-live="polite" id="detail"></aside>
+</div>
+<details><summary>Как интерпретировать сравнения</summary>
+<p>Модель предсказывает знак коррекции начального положения. Случаи с нулевой ошибкой по оцениваемой оси исключены. Для Z остаётся 19 538 стартов, для X и Y по 19 876. Ограничение на наличие снимка после +Z даёт базовую точность 58% по Z и 50% по X и Y. Здесь не оцениваются STOP и число шагов контроллера.</p>
+<p>Каждый том имеет одинаковый вес. Парные интервалы получены из 2 000 повторных выборок томов. В карточках приведены обычные 95% интервалы и более широкие одновременные полосы внутри конкретного сравнения. Они не учитывают повторный выбор между всеми моделями и протоколами. Строки с общими источниками информации нельзя безусловно исключать вместе.</p>
+<p>В основных сравнениях Extra Trees используется 64 дерева, на каждом разбиении рассматривается целая часть квадратного корня из числа входов. Для одиночного U01 с тремя входами это всего один случайный вход. В опыте 2.1 использовались 32 дерева со всеми входами на каждом шаге. Вклад добавления к U01 рассчитан при настройках 2.1 для обеих сторон. В таблицах показан и контроль для общих настроек.</p>
+<p>Все 66 — полный исследовательский набор. U — 2 базовых показателя, T — 16 пространственных, F — 48 спектральных. b0…b3 содержат по восемь направленных энергий F03 в одной полосе частот. Q — qx и qy. Moments — cos2 и sin2. Ширина модели с двумя значениями и их изменением равна утроенному числу признаков.</p>
+<p>Выбор панели проверяется отдельно внутри каждой обучающей части. Среди кандидатов до 14 признаков и полной модели берётся самый короткий набор с допустимым отставанием по каждой оси. Это исследовательская проверка правила, сформулированного после просмотра предварительных результатов.</p>
+</details>
+<footer><a href="tables/groups.csv">Группы</a> · <a href="tables/importance.csv">Вклад</a> · <a href="tables/feature_evidence.csv">Все 66</a> · <a href="tables/panels.json">Состав наборов</a> · <a href="tables/by_volume.csv">По томам</a> · <a href="selection/choices.csv">Отбор</a> · <a href="correlations/pairs.csv">Корреляции</a>
+<p><a href="figures/ablation.pdf">Графики в PDF</a> · <a href="tables/threshold_screen.csv">Проверка порога +3 п.п.</a> · <a href="tables/drop_fixed_k.csv">Фиксированное число входов дерева</a> · <a href="agent_handoff.json">Данные для агентов</a></p>
+<p>SEM-FASTGym v1.0 · Zhang et al. · DOI 10.5281/zenodo.25042491 · CC BY 4.0</p></footer>
+</main>
+<script type="application/json" id="dataset">__PAYLOAD__</script>
+<script>
+"use strict";
+const $=i=>document.getElementById(i), D=JSON.parse($('dataset').textContent);
+const titles=['Наборы','Вклад признаков','Вклад групп','Добавление к U01','Корреляции','Отбор','Shapley'];
+let tab=0,sort=-1,dir=-1,picked='',mode='';
+function node(tag,s,cls){const t=document.createElement(tag);if(s!==undefined)t.textContent=s;if(cls)t.className=cls;return t}
+function opt(id,entries){$(id).replaceChildren(...entries.map(([v,t])=>new Option(t,v)))}
+const val=id=>$(id).value;
+const fmt=(x,n=1)=>Number.isFinite(x)?x.toFixed(n).replace('.',','):'—';
+const signed=x=>Number.isFinite(x)?(x>0?'+':'')+fmt(x):'—';
+const band=(r,k)=>'['+signed(r[k+'_lo'])+'; '+signed(r[k+'_hi'])+']';
+function tint(cell,v,mode){
+ if(!Number.isFinite(v))return;
+ let h=mode==='rate'?199:v>=0?164:10;
+ let t=mode==='rate'?Math.max(0,(v-45)/50):Math.sqrt(Math.abs(v)/(mode==='corr'?1:12));
+ let l=Math.round(98-63*Math.min(1,t));
+ cell.style.background='hsl('+h+' 56% '+l+'%)';cell.style.color=l<52?'white':'#102941'
+}
+function label(k){return D.labels[k]||k}
+function row(name,x){const t=node('div',undefined,'detailrow');t.append(node('span',name),node('b',x));$('detail').append(t)}
+function begin(s){$('detail').replaceChildren(node('h2',s))}
+function info(s,cls){$('detail').append(node('p',s,cls))}
+function members(k){const a=D.sets[k];if(a)info(a.join(' · '),'names')}
+function setup(i){
+ tab=i;sort=-1;dir=-1;picked='';
+ [...$('tabs').children].forEach((b,j)=>b.setAttribute('aria-pressed',String(j===tab)));
+ for(let j=0;j<=6;j++)$('l'+j).hidden=![[0,1,2,3,4],[0,1,2,3],[0,1,2,3],[0,1,2,3],[4,5,6],[0,1,4],[0,1,2]][tab].includes(j);
+ if(tab===0)opt('kind',[['short','Кандидаты и все 66 признаков'],['main','20 основных'],['all','Все 37'],['near','В пределах ±2'],['far','За пределами ±2'],['face','На границе'],['interior','Внутри решётки'],['v25_31','Тома 25–31']]);
+ if(tab===4)opt('kind',Object.entries(D.corrTitles));
+ if(tab===5)opt('kind',[[2,'Допуск 2 п.п.'],[1,'Допуск 1 п.п.'],[3,'Допуск 3 п.п.']]);
+ render()
+}
+function heading(t,c,u,scale){
+ $('title').textContent=t;$('caption').textContent=c;$('units').textContent=u;
+ const legend=$('legend');legend.replaceChildren();
+ if(scale)for(const v of (scale==='rate'?[45,60,75,90]:scale==='corr'?[-1,-.5,0,.5,1]:[-10,-2,0,2,10])){
+  const z=node('span',scale==='rate'?v+'%':signed(v));tint(z,v,scale);legend.append(z)
+ }
+}
+function table(cols,items,details,defaultSort){
+ const body=$('tbody'),hd=$('thead');
+ body.replaceChildren();hd.replaceChildren();
+ if(sort<0)sort=defaultSort;
+ const head=node('tr');
+ cols.forEach(([text],j)=>{
+  const th=node('th'),b=node('button',text+(sort===j?(dir>0?' ↑':' ↓'):''));
+  b.onclick=()=>{dir=sort===j?-dir:j===0?1:-1;sort=j;render()};
+  th.append(b);head.append(th)
+ });
+ hd.append(head);
+ if(sort>=0)items.sort((a,b)=>{const x=a.cells[sort],y=b.cells[sort];return dir*(typeof x==='string'?x.localeCompare(y):x-y)});
+ if(!items.find(it=>it.key===picked))picked=items[0].key;
+ for(const it of items){
+  const tr=node('tr');
+  function activate(){
+   picked=it.key;for(const t of body.children)t.classList.toggle('selected',t===tr);details(it)
+  }
+  it.cells.forEach((v,j)=>{
+   const td=node('td'),style=cols[j][1];
+   if(j===0){const b=node('button',v);b.onclick=activate;td.append(b)}
+   else{td.textContent=style==='rate'?fmt(v):style==='pp'?signed(v):v;if(style==='rate'||style==='pp')tint(td,v,style)}
+   tr.append(td)
+  });
+  tr.onclick=activate;body.append(tr);
+  if(picked===it.key){tr.className='selected';details(it)}
+ }
+}
+function render(){
+ const p=val('protocol'),m=val('model'),a=val('axis'),r=val('arm'),k=val('kind');
+ const z=D.blocks[[p,m,r].join('/')];
+ $('grid').hidden=tab===4;$('corr').hidden=tab!==4;
+ if(tab===0){
+  const sub=!['short','main','all'].includes(k),col=sub?k:'accuracy';
+  const gs=k==='short'?['b0','U01_b0','U01_b0_moments','U01_b0_Q_moments','full']:k==='main'?D.main:Object.keys(D.sets);
+  const joint=r==='combined'&&!sub;
+  if(k==='short'&&!picked)picked='U01_b0_moments';
+  heading('Точность по трём осям','Столбец Δ показывает разницу с полной моделью по '+a+'. Выберите набор, чтобы проверить интервал и состав.'+(joint?' В столбце ZXY все три знака должны быть верны одновременно. В расчёт вошли 15 340 стартов с тремя ненулевыми координатами.':''),'% верных направлений · Δ в п.п.','rate');
+  const items=gs.map(g=>{
+   const t=z.groups[g],diff=t[a][col]-z.groups.full[a][col];
+   return {key:g,cells:[label(g),D.sets[g].length,...[...'ZXY'].map(x=>t[x][col]),diff,...(joint?[D.joint[p+'/'+m][g]]:[])]}
+  });
+  table([['Набор'],['N'],['Z','rate'],['X','rate'],['Y','rate'],['Δ '+a,'pp'],...(joint?[['ZXY','rate']]:[])],items,it=>{
+   const g=it.key,t=z.groups[g][a];
+   begin(label(g)+' · '+a);
+   row('Точность, выбранная область',fmt(t[col])+'%');
+   row('Δ с 66 в этой области',signed(it.cells[5])+' п.п.');
+   if(sub)info('Ниже — результаты по всей выборке.');
+   row('95% ДИ разницы с 66',band(t,'vs_full'));
+   row('Одновременная полоса',band(t,'vs_full_sim'));
+   row('При перемешанных метках',fmt(t.shuffled)+'%');
+   row('Без снимка',fmt(t.majority)+'%');
+   row('U01 из 2.1',fmt(t.u01_21)+'%');
+   row('Сбалансированная точность',fmt(t.balanced)+'%');
+   row('Тома 25–31',fmt(t.v25_31)+'%');
+   if(r==='combined')row('Все знаки верны одновременно',fmt(D.joint[p+'/'+m][g])+'%');
+   if(m==='ExtraTrees'&&g==='U01')info('Для этой строки настройка дерева отличается от опыта 2.1. См. пояснения под таблицей.');
+   members(g)
+  },2+'ZXY'.indexOf(a));
+ }else if(tab===1||tab===2){
+  const objs=z.importance[a];
+  const keys=Object.keys(objs).filter(g=>D.names.includes(g)===(tab===1));
+  heading('Вклад по '+a,'Убрали все каналы признака и обучили заново. Положительное Δ означает потерю точности после удаления. Перестановка перемешивает блок на проверке без переобучения.','Точность в % · разницы в п.п.','pp');
+  table([['Признак / набор'],['Отдельно','rate'],['Без него','rate'],['Δ','pp'],['Перест.','pp'],['Δ 25–31','pp']],keys.map(g=>{
+    const t=objs[g];return {key:g,cells:[label(g),t.standalone,t.without,t.drop,t.permutation,t.drop_v25_31]}
+   }),it=>{
+    const g=it.key,t=objs[g];begin(label(g)+' · '+a);
+    row('Полный набор',fmt(t.full)+'%');row('Потеря при удалении',signed(t.drop)+' п.п.');
+    row('95% ДИ',band(t,'drop'));row('Одновременная полоса',band(t,'drop_sim'));
+    row('Положительный эффект',t.drop_positive_folds+' из 5');
+    row('Перестановка, 95% ДИ',band(t,'permutation'));
+    row('Разброс пяти перестановок',fmt(t.perm_repeat_sd,2)+' п.п.');
+    if(tab===1)info('«Отдельно» — эксперимент 2.1 с одним признаком. Малый вклад может объясняться заменяемостью признаков.');
+    else members(g)
+   },3)
+ }else if(tab===3){
+  heading('Дополнение к U01 по '+a,'Сравнение с U01 на тех же кадрах и с настройками опыта 2.1. Оценка показывает, что добавляет ровно один признак.','Разницы в п.п.','pp');
+  const objs=z.add[a];
+  table([['Признак'],['Один','rate'],['U01','rate'],['Вместе','rate'],['Δ','pp'],['Δ 25–31','pp']],
+   Object.entries(objs).map(([g,t])=>({key:g,cells:[g,t.standalone,t.u01,t.together,t.add_gain,t.v25_31]})),it=>{
+    const t=objs[it.key];begin('U01 + '+it.key);
+    row('Прирост',signed(t.add_gain)+' п.п.');row('95% ДИ',band(t,'add_gain'));
+    row('Одновременная полоса',band(t,'add_gain_sim'));row('Положительных разбиений',t.positive_folds+' из 5');
+    row('U01 при общих настройках',fmt(t.u01_default)+'%');row('Вместе при общих настройках',fmt(t.together_default)+'%');
+    info('Сравнивайте пары при одинаковом правиле выборки входов дерева.')
+   },4)
+ }else if(tab===4)matrix(k);
+ else if(tab===5){
+  const subset=D.selection[p+'/'+m+'/'+k];
+  heading('Отбор внутри обучения','Для каждого внешнего разбиения набор выбирался на четырёх внутренних. В таблице — точность на внешних томах. Допуск действует на каждой оси внутри отбора.','Только два кадра с изменением','rate');
+  table([['Набор'],['Блок'],['N'],['Z','rate'],['X','rate'],['Y','rate']],subset.choices.map(t=>({key:String(t.outer),cells:[label(t.panel),t.outer,t.scalars,t.outer_Z,t.outer_X,t.outer_Y],t})),it=>{
+   begin('Правило отбора · '+k+' п.п.');
+   for(const a of 'ZXY'){const t=subset.summary[a];row(a+' · средняя точность',fmt(t.accuracy)+'%');row('Δ к полному, 95% ДИ',band(t,'vs_full'))}
+   info('Проверочные тома блока '+it.key+' — '+it.t.held_out.split('|').join(', '));members(it.t.panel)
+  },-1)
+ }else{
+  heading('Средний вклад семейств','Точные значения Шепли по шести порядкам добавления U, T и F. Сумма вкладов равна разнице между всеми 66 и правилом большинства.','Процентные пункты','pp');
+  table([['Семейство'],['Z','pp'],['X','pp'],['Y','pp']],['U','T','F'].map(g=>({key:g,cells:[label(g),...[...'ZXY'].map(a=>z.shap[a][g].contribution)]})),it=>{
+   begin(label(it.key));for(const a of 'ZXY')row(a+' · 95% ДИ',band(z.shap[a][it.key],'contribution'));
+   info('Усреднение по порядкам учитывает общую информацию и взаимодействия. Это характеристика данной модели и трёх семейств.');members(it.key)
+  },-1)
+ }
+}
+function matrix(k){
+ heading('Корреляция 66 × 66','Порядок признаков одинаков во всех режимах. Нажмите на ячейку или выберите два признака в списках.','Коэффициент от −1 до +1','corr');
+ const cv=$('matrix'),ctx=cv.getContext('2d'),n=66,L=170,h=14,ids=D.order;
+ const i=+val('ci'),j=+val('cj');
+ ctx.clearRect(0,0,1160,1160);ctx.fillStyle='#24344d';ctx.font='12px system-ui';ctx.textAlign='right';
+ for(let q=0;q<n;q++){
+  const name=D.names[ids[q]];
+  ctx.fillText(name,L-6,L+h*q+11);
+  ctx.save();ctx.translate(L+h*q+11,L-6);ctx.rotate(Math.PI/2);ctx.fillText(name,0,0);ctx.restore()
+ }
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+  const v=D.matrices[k][ids[y]][ids[x]];
+  ctx.fillStyle='hsl('+(v<0?10:164)+' 56% '+(98-63*Math.sqrt(Math.abs(v)))+'%)';
+  ctx.fillRect(L+x*h,L+y*h,h,h)
+ }
+ ctx.strokeStyle='#151b34';ctx.lineWidth=3;ctx.strokeRect(L+h*ids.indexOf(j),L+h*ids.indexOf(i),h,h);
+ cv.onclick=e=>{const b=cv.getBoundingClientRect(),x=Math.floor(((e.clientX-b.left)*1160/b.width-L)/h),y=Math.floor(((e.clientY-b.top)*1160/b.height-L)/h);
+  if(ids[x]!==undefined&&ids[y]!==undefined){$('ci').value=ids[y];$('cj').value=ids[x];matrix(k)}};
+ begin(D.names[i]+' × '+D.names[j]);
+ for(const [name,value] of Object.entries(D.corrTitles))row(value,fmt(D.matrices[name][i][j],3));
+ info('Медиана вычислена по коэффициентам внутри 40 томов. Общая корреляция включает различия между томами. Корреляция сама по себе не доказывает заменяемость.')
+}
+titles.forEach((text,i)=>{const b=node('button',text);b.onclick=()=>setup(i);$('tabs').append(b)});
+for(const id of ['ci','cj'])opt(id,D.names.map((n,i)=>[i,n]));
+$('ci').value=1;$('cj').value=18;
+for(const name of ['protocol','model','arm','axis','kind','ci','cj'])$(name).onchange=()=>{sort=-1;dir=-1;picked='';render()};
+setup(0);
+</script>
+</body></html>

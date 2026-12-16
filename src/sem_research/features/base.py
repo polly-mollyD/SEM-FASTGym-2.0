@@ -18,13 +18,16 @@ class FeatureConfig:
     groups: tuple[str, ...] = ("T01", "T02", "T03", "T04", "T05", "T06", "T07",
                               "F01", "F02", "F03", "F04", "F05", "F06")
     scaling: Literal["fixed", "robust"] = "fixed"
-    bands: tuple[float, ...] = (0.025, 0.06, 0.12, 0.22, 0.38)
-    noise_multiplier: float = 3.0
+    bands: tuple[float, ...] = (0.02, 0.06, 0.12, 0.24, 0.45)
+    noise_multiplier: float = 0.0
     epsilon: float = 1e-12
+    polar_convention: Literal["centered", "legacy"] = "centered"
 
     def __post_init__(self):
         object.__setattr__(self, "groups", tuple(self.groups))
         object.__setattr__(self, "bands", tuple(self.bands))
+        if self.polar_convention not in ("centered", "legacy"):
+            raise ValueError("Unknown Fourier sector convention")
         if not self.groups or len(set(self.groups)) != len(self.groups):
             raise ValueError("Provide unique, nonempty groups")
         if self.scaling not in ("fixed", "robust"):
@@ -61,7 +64,10 @@ class Schema:
     version: int = 1
 
     def serialize(self):
-        return json.dumps(asdict(self), sort_keys=True, indent=2, allow_nan=False)
+        data=asdict(self)
+        if self.version==1 and self.config.polar_convention=="legacy":
+            del data["config"]["polar_convention"]
+        return json.dumps(data, sort_keys=True, indent=2, allow_nan=False)
 
     @property
     def digest(self):

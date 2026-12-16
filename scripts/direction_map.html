@@ -1,0 +1,134 @@
+<div id="sem-signal">
+<style>
+#sem-signal {color:var(--foreground);font-variant-numeric:tabular-nums; container-type:inline-size}
+#sem-signal .topline{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+#sem-signal .controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-block:8px}
+#sem-signal .controls label{min-width:0;max-width:100%}
+#sem-signal .numbers{font-size:13px;width:100%;border-spacing:2px;table-layout:fixed;margin:10px 0}
+#sem-signal .numbers th{font-weight:500;line-height:1.35;padding:6px 0;text-align:right}
+#sem-signal .numbers th:first-child{text-align:left;width:36%}
+#sem-signal .numbers td{text-align:center;padding:6px 0}
+#sem-signal .numbers thead th:not(:first-child){text-align:center}
+#sem-signal .numbers tbody tr{background:var(--background)}
+#sem-signal .numbers tr td:first-child{text-align:left;padding:0;overflow-wrap:anywhere}
+#sem-signal .who{border:0;background:transparent;color:inherit;text-align:left;width:100%;padding:7px 3px;font:inherit;overflow-wrap:anywhere}
+#sem-signal .numbers tr.sel .who {text-decoration:underline;font-weight:600}
+#sem-signal .numbers tr.ref td{font-weight:500}
+#sem-signal .numbers tr.sep td{border-bottom:2px solid var(--border)}
+#sem-signal .hint{color:var(--foreground);font-size:12px;line-height:1.55}
+#sem-signal .numbers .dim{display:inline-block;font-size:11px;width:36px;color:var(--foreground);opacity:.78}
+#sem-signal .key{display:inline-block;padding:3px 7px;border-radius:4px}
+#sem-signal .detail{padding-block:7px;border-block:1px solid var(--border);line-height:1.6;font-size:13px;margin-top:12px;overflow-wrap:anywhere}
+#sem-signal .foot{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+@container(max-width:600px){
+ #sem-signal .numbers .dim{display:none}
+ #sem-signal .numbers{font-size:12px}
+ #sem-signal .numbers th:first-child{width:37%}
+ #sem-signal .shuf{display:none}
+}
+@media(pointer:coarse){#sem-signal .who{min-height:44px}}
+</style>
+<div class="topline"><h3 id="sem-title">Точность выбора направления</h3><span class="hint" id="sem-n"></span></div>
+<div class="controls">
+<div id="sem-axes" class="viz-row" role="group" aria-label="Ось коррекции">
+<button type="button" class="btn" aria-pressed="true" data-axis="Z">Z · фокус</button>
+<button type="button" class="btn" aria-pressed="false" data-axis="X">X</button>
+<button type="button" class="btn" aria-pressed="false" data-axis="Y">Y</button>
+</div>
+<label><select class="form-select" aria-label="Модель" id="sem-model"><option value="ExtraTrees">Extra Trees</option><option value="Logistic">Логистическая регрессия</option></select></label>
+<label><select class="form-select" aria-label="Разбиение" id="sem-split"><option value="official">5 официальных разбиений</option><option value="session">5 групп сессий</option></select></label>
+</div>
+<div class="controls">
+<label><select class="form-select" aria-label="Информация из двух кадров" id="sem-arm"><option value="combined">2 кадра и изменение</option><option value="change">Только изменение</option><option value="absolute">Только два значения</option></select></label>
+<label><select class="form-select" aria-label="Метрика" id="sem-rate"><option value="raw">Точность</option><option value="balance">Сбалансированная точность</option></select></label>
+<label><select class="form-select" aria-label="Порядок" id="sem-order"><option value="two">По двум кадрам</option><option value="one">По одному кадру</option><option value="gain">По приросту</option><option value="catalog">По каталогу</option></select></label>
+</div>
+<div class="hint" id="sem-scope"></div>
+<div class="detail" aria-live="polite" id="sem-detail"></div>
+<table class="numbers" aria-label="Точность по одному и двум кадрам">
+<thead><tr><th>Признак</th><th>1 кадр<br>%</th><th>2 кадра<br>%</th><th>Δ<br>п.п.</th><th class="shuf">Перемешано<br>2 кадра, %</th></tr></thead>
+<tbody id="sem-rows"></tbody></table>
+<div class="foot"><button type="button" class="btn" id="sem-more">Все 66 признаков</button><div class="hint" id="sem-legend"></div></div>
+<script id="sem-data" type="application/json">__MEASUREMENTS__</script>
+<script>
+(()=>{
+const root=document.getElementById("sem-signal"), el=id=>root.querySelector("#sem-"+id);
+const data=JSON.parse(el("data").textContent);
+const axes=[...root.querySelectorAll("[data-axis]")],fields=["model","split","arm","rate","order"];
+let axis="Z", all=!!root.closest("[data-full-map]"), picked=null;
+const fmt=x=>x.toFixed(1).replace(".",","), sign=x=>(x>0?"+":"")+fmt(x);
+const label=i=>i===67?"Без снимка":i===66?"Все 66 вместе":data.names[i];
+function tint(x,gain=false){
+ const color=gain?(x<0?"--red":"--green"):"--viz-series-1";
+ const value=gain?Math.min(49,Math.abs(x)*2):Math.min(52,Math.max(0,(x-40)*.95));
+ return "color-mix(in srgb,var("+color+") "+value+"%,var(--background))"
+}
+function state(){
+ return Object.assign({axis,all,picked},Object.fromEntries(fields.map(f=>[f,el(f).value])))
+}
+function save(){
+ if(window.openai?.setWidgetState)window.openai.setWidgetState({modelContent:state(),privateContent:null}).catch(()=>{});
+}
+function render(){
+ const s=state(), bal=s.rate==="balance", value=bal?7:0, inc=bal?8:3;
+ const prefix=[s.split,axis,s.model].join("_")+"_";
+ const before=data.scores[prefix+"single"],after=data.scores[prefix+s.arm];
+ const order=Array.from({length:66},(_,i)=>i);
+ const score=i=>s.order==="one"?before[i][value]:s.order==="gain"?after[i][inc]:s.order==="catalog"?-i:after[i][value];
+ order.sort((i,j)=>score(j)-score(i));
+ const ids=[67,66,...order.slice(0,all?66:8)];
+ if(!ids.includes(picked))picked=order[0];
+ axes.forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.axis===axis)));
+ el("title").textContent="Направление коррекции по "+axis;
+ el("n").textContent=data.n["ZXY".indexOf(axis)].toLocaleString("ru-RU")+" стартов · 40 томов";
+ el("scope").textContent="Второй кадр после +1 по Z · "+(bal?"обе стороны имеют одинаковый вес":"без снимка выбирается более частое направление обучения")+" · Δ относительно одного кадра";
+ const details=()=>{
+  const b=before[picked],c=after[picked];
+  el("detail").textContent=label(picked)+"   ·   "+fmt(b[value])+"% → "+fmt(c[value])+"%   ·   Δ "+sign(c[inc])+" п.п.   ·   95% ДИ для Δ ["+sign(c[inc+1])+"; "+sign(c[inc+2])+"]"+(bal?"":"   ·   тома 25–31  "+fmt(c[11])+"%   ·   перемешано "+fmt(c[6])+"%");
+ };
+ details();
+ el("rows").replaceChildren();
+ root.querySelectorAll(".shuf").forEach(c=>c.hidden=bal);
+ for(const i of ids){
+  const tr=document.createElement("tr"), name=document.createElement("td"),button=document.createElement("button");
+  tr.className=(i>=66?"ref ":"")+(i===66?"sep ":"")+(i===picked?"sel":"");
+  button.type="button";button.className="who cursor-interaction";button.setAttribute("aria-pressed",String(i===picked));
+  if(i<66){
+   const code=document.createElement("span");code.textContent=data.groups[i];code.className="dim";button.append(code);
+  }
+  button.append(document.createTextNode(label(i)));
+  button.onclick=()=>{
+   picked=i;
+   el("rows").querySelectorAll("tr").forEach(r=>{r.classList.toggle("sel",r===tr);r.querySelector("button").setAttribute("aria-pressed",String(r===tr))});
+   details();save()
+  };
+  name.append(button);tr.append(name);
+  [before[i][value],after[i][value],after[i][inc],after[i][6]].forEach((v,j)=>{
+   const cell=document.createElement("td");cell.textContent=j===2?sign(v):fmt(v);
+   if(j===3){cell.className="shuf";cell.hidden=bal}else cell.style.background=tint(v,j===2);
+   tr.append(cell)
+  });
+  el("rows").append(tr);
+ }
+ el("more").textContent=all?"Свернуть до 8":"Показать все 66 признаков";
+ el("legend").replaceChildren();
+ for(const x of [40,60,80,100]){
+  const item=document.createElement("span");item.className="key";item.textContent=x+"%";item.style.background=tint(x);el("legend").append(item)
+ }
+}
+function restore(obj){
+ const s=obj?.modelContent||obj||{};
+ if(["Z","X","Y"].includes(s.axis))axis=s.axis;
+ if(typeof s.all==="boolean")all=s.all;
+ if(Number.isInteger(s.picked))picked=s.picked;
+ for(const f of fields)if([...el(f).options].some(opt=>opt.value===s[f]))el(f).value=s[f];
+ render();
+}
+axes.forEach(b=>b.onclick=()=>{axis=b.dataset.axis;picked=null;render();save()});
+fields.forEach(f=>el(f).onchange=()=>{picked=null;render();save()});
+el("more").onclick=()=>{all=!all;render();save()};
+restore(window.openai?.widgetState);
+window.addEventListener("openai:set_globals",e=>{if(e.detail?.globals?.widgetState)restore(e.detail.globals.widgetState)});
+})();
+</script>
+</div>

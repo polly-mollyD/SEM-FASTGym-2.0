@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SEM · Карта информативности 66 признаков</title>
+<style>
+:root{color-scheme:light dark;--background:light-dark(#fff,#141b23);--foreground:light-dark(#12253c,#eff5fb);--green:light-dark(#49c795,#168456);--red:light-dark(#f28d7f,#b04332);--viz-series-1:light-dark(#158fbe,#05789a);--border:light-dark(#c5d4df,#415261)}
+body{margin:0 auto;padding:24px 4%;max-width:970px;background:var(--background);color:var(--foreground);font:15px/1.45 system-ui,sans-serif}
+h3{margin:0;font-size:clamp(20px,4vw,27px);font-weight:620}
+header,footer{font-size:13px;margin:12px 0}
+header{letter-spacing:.1em;color:light-dark(#09647c,#5ccde6);font-weight:650}
+button,select{cursor:pointer;color:inherit;font:inherit}
+select,.btn{border-radius:8px;max-width:100%;border:1px solid var(--border);background:var(--background);font-size:14px;padding:8px 10px}
+.btn[aria-pressed=true]{background:var(--foreground);color:var(--background)}
+.viz-row{display:flex;gap:6px;flex-wrap:wrap}
+footer{padding-top:16px;border-top:1px solid var(--border)}
+summary{cursor:pointer;font-weight:600}
+@media (max-width:540px){body{padding:10px 3%}select,.btn{min-height:44px;font-size:16px}}
+</style></head>
+<body><header>SEM-FASTGYM &nbsp; / &nbsp; ЭКСПЕРИМЕНТ 2.1</header>
+<main data-full-map>__MAP__</main>
+<footer><details><summary>Как читать карту</summary>
+<p>Выберите строку для оценки неопределённости. По каждой оси предсказывается знак движения от первой позиции к экспертной. Для этой оси исключены нулевые ошибки. На двух кадрах доступна проба +1 по Z. Обе модели проверяются на одних и тех же позициях с реальной парой.</p>
+<p>Каждая строка представляет отдельный признак. В варианте с изменением модель получает разность для знаковых величин и логарифм отношения для положительных. Строка «Все 66 вместе» даёт контрольный результат совместной модели. «Без снимка» всегда выбирает самое частое направление по обучающей выборке. «Перемешано» показывает результат с перемешанными внутри каждого обучающего тома метками.</p>
+<p>Каждый том имеет одинаковый вес. Доверительный интервал рассчитан по 2 000 парным выборкам из 40 томов. Это описательная оценка для одного признака без поправки на выбор лучшего. Тома 25–31 соответствуют сессии 29 октября. Разбиение по сессиям сохраняет её целиком вне обучения при проверке на этих томах.</p></details>
+<p>SEM-FASTGym v1.0 · Zhang et al. · DOI 10.5281/zenodo.25042491 · CC BY 4.0</p></footer>
+</body></html>

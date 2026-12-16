@@ -55,9 +55,10 @@ selection and test of a compact and an extended set in the simulator. This plan 
 
 - **Band edges follow `main`:** 0.02, 0.06, 0.12, 0.24, 0.45 cycles/pixel, 8 axial sectors modulo pi,
   angle 0 along increasing image columns, positive toward increasing rows (`Polar` in
-  `sem_agent/features.py`). The research package default (0.025, 0.06, 0.12, 0.22, 0.38) is aligned to
-  this; only the Fourier group needs recomputing, the T group and U values are unaffected. Every table
-  states the edges it used.
+  `sem_agent/features.py`). The research package v2 uses these edges, sectors centered at kπ/8 and no
+  spectral threshold by default. Legacy v1 used (0.025, 0.06, 0.12, 0.22, 0.38), sectors starting at kπ/8
+  and a power threshold. Recompute F01–F06 and refit affected models when switching versions.
+  T and U values are unchanged. See `docs/controller_24_aligned.md` for the paired rerun.
 - **Package layout:** the research package defines `sem_agent.features` as a package while `main` has
   `sem_agent/features.py`. One path, one adapter; existing column meanings never change silently (bump the
   schema version in `ppo.py` if one does).

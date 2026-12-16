@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SEM · эксперимент 2.4</title>
+<style>
+:root{color-scheme:light dark;--ink:light-dark(#142b40,#e2e8ef);--muted:light-dark(#475c70,#b7c8db);--sea:light-dark(#007363,#63d9c7);--rule:light-dark(#cedae4,#42536a);--hot:light-dark(#ad461e,#ffa875)}
+body{font:15px/1.5 system-ui,sans-serif;color:var(--ink);margin:0 auto;padding:24px;max-width:1060px}h1{font-size:clamp(23px,4vw,36px);line-height:1.15;margin:10px 0}h2{font-size:18px;margin:18px 0 6px}
+p{margin:8px 0;color:var(--muted)}small,th{font-size:13px}a,b{color:var(--sea)}select{display:block;color:inherit;font:inherit;background:Canvas;padding:8px;border:1px solid var(--rule);border-radius:6px;max-width:100%}
+label{color:var(--muted);font-size:14px;min-width:0}header,section{border-bottom:1px solid var(--rule);padding:10px 0 18px}
+nav{display:flex;flex-wrap:wrap;gap:12px;margin:18px 0}table{width:100%;border-collapse:collapse;white-space:nowrap;font-variant-numeric:tabular-nums}th,td{text-align:right;border-bottom:1px solid var(--rule);padding:9px 10px}th:first-child,td:first-child{text-align:left}
+tbody tr:first-child{font-weight:bold;background:color-mix(in srgb,var(--sea) 8%,transparent)}.negative{color:var(--hot)}.positive{color:var(--sea)}.scroll{overflow:auto}#plot{width:100%;display:block}footer{margin:22px 0;font-size:13px}details{margin-top:12px}summary{font-weight:600}#legend{display:flex;flex-wrap:wrap;gap:16px;font-weight:600}#legend span{border-bottom:3px solid currentColor}
+@media(max-width:600px){body{padding:10px}nav{gap:9px}select{font-size:16px}th,td{font-size:14px;padding:8px}}
+</style></head>
+<body><header><b>SEM-FASTGym · 2.4 · 16.12.2026</b>
+<h1>Расстояние до цели и точность остановки</h1>
+<p>40 томов · шаги по сетке Z, X, Y · бюджет до 50 снимков · старт и повторные измерения оплачены</p></header>
+<nav>
+<label>Контроллер<select id="mode"><option value="fixed">Фиксированный переход</option><option value="tuned">Переход по обучающим томам</option><option value="warm">Проба и поиск 2 → 1</option><option value="probe">Только пробы</option><option value="plus">Проба только +Z</option><option value="shuffle">Перемешанные метки</option></select></label>
+<label>Проверка<select id="protocol"><option value="official">Официальные разбиения</option><option value="session">По сессиям</option><option value="setting">По настройкам</option></select></label>
+<label>Выборка<select id="sample"></select></label>
+<label>Группа<select id="scope"></select></label>
+<label>Расстояние до цели<select id="measure"><option value="d">Фактическая позиция</option><option value="best">Лучший U01 без возврата</option><option value="paid">С резервом на возврат</option></select></label>
+</nav>
+<section aria-live="polite">
+<h2 id="caption"></h2><p id="method"></p>
+<div class="scroll"><table><thead><tr><th>Набор</th><th>L1 · 20</th><th>L1 · 50</th><th>Точный STOP</th><th>Снимки</th><th>Выигрыш L1 · 50 [95% ДИ]</th></tr></thead><tbody id="results"></tbody></table></div>
+<p id="note"></p>
+<small>Меньше L1 — ближе к цели. Положительный выигрыш означает меньшую дистанцию относительно U01. STOP и стоимость относятся к исходному эпизоду с лимитом 50. Интервалы парные, без поправки на перебор наборов.</small>
+</section>
+<section id="lines"><h2>Как меняется расстояние с каждым снимком</h2><div id="legend"></div>
+<svg id="plot" role="img" aria-label="Дистанция по числу оплаченных запросов"></svg>
+<small>По горизонтали — оплаченные запросы с учётом старта. После завершения эпизода результат сохраняется. Рост и спад дистанции при обходе соседей отражают движение по сетке.</small></section>
+<details><summary>Состав наборов и условия проверки</summary>
+<div id="panels"></div><p>Для оценки коррекции используются исходное изображение, пробы по Z и изменения признаков. В основной версии допускается до трёх коррекций, переход к U01 при предсказанной L1 ≤ 3. Восемь признаков относятся к модели. Поиск после перехода также использует U01.</p>
+<p>Это самостоятельная реализация по описанию коллеги. Исходный H2 и точный список его стартов недоступны. Кадры внутри сетки реальные, на двух дополнительных слоях их формирует симулятор. Шум и дрожание положения синтетические.</p></details>
+<footer><a href="README.md">Research note</a> · <a href="figures/controller24.pdf">PDF</a> · <a href="tables/leaderboard.csv">Результаты</a> · <a href="tables/paired.csv">Парные сравнения</a> · <a href="tables/by_volume.csv">По томам</a> · <a href="agent_handoff.json">Для агентов</a>
+<p>Zhang et al. · SEM-FASTGym v1.0 · DOI 10.5281/zenodo.25042491 · CC BY 4.0</p></footer>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+'use strict';
+const el=id=>document.getElementById(id), D=JSON.parse(el('data').textContent), val=id=>el(id).value;
+const samples={three_seeds:'32 старта × 3 выборки',check64:'64 старта',all:'Все 25 346 стартов',near:'В пределах ±2',far:'Вне ±2',face:'На границе',interior:'Внутри сетки',stress16:'16 стартов · без помех',noise1:'16 · шум ×1',noise2:'16 · шум ×2',jitter:'16 · сдвиги',noise2_jitter:'16 · шум ×2 и сдвиги'};
+const desc={fixed:'До 3 коррекций, затем U01 с шагом 1.',tuned:'Порог и число коррекций выбираются во внутренней проверке.',warm:'До 3 коррекций, затем поиск U01 с шагами 2 и 1.',probe:'До 8 коррекций без завершающего поиска.',plus:'Дополнительный снимок только в +Z, затем U01 с шагом 1.',shuffle:'Целевые смещения перемешаны внутри обучающих томов.'};
+const f=(v,d=2)=>v.toFixed(d).replace('.',','), signed=v=>(v>0?'+':'')+f(v);
+function choices(id,options){
+ const old=val(id);
+ el(id).replaceChildren(...Object.entries(options).map(([v,t])=>new Option(t,v)));
+ if(old in options)el(id).value=old
+}
+function refresh(){
+ const m=val('mode');
+ el('protocol').options[2].disabled=m!=='fixed';
+ if(m!=='fixed'&&val('protocol')==='setting')el('protocol').value='official';
+ const p=val('protocol'), allowed={...samples};
+ if(m!=='fixed')delete allowed.all;
+ if(p==='setting'||m==='plus'||m==='shuffle')for(const q of Object.keys(allowed).slice())if(!(q in {three_seeds:1,check64:1,all:1,near:1,far:1,face:1,interior:1}))delete allowed[q];
+ choices('sample',allowed);
+ const sample=val('sample'),s=['noise1','noise2','jitter','noise2_jitter'].includes(sample)?sample:'clean',a=s==='clean'?sample:'stress16';
+ const groups={overall:'Все тома'};
+ if(['three_seeds','stress16','all'].includes(a))groups.session_25_31='Тома 25–31';
+ choices('scope',groups);
+ const scope=val('scope'),k=val('measure'),names=['U01 · 2 → 1','8','9','11','66'];
+ const rr=[0,8,9,11,66].map(n=>D.items[[s,a,n?p:'common',n?m:'ctf',n,scope].join('/')]);
+ el('caption').textContent=groups[scope]+' · '+samples[sample];
+ el('method').textContent=desc[m];
+ el('results').innerHTML=rr.map((r,i)=>{
+  const g='g_'+k+'50',cls=i===0?'':r[g+'_lo']>0?'positive':r[g+'_hi']<0?'negative':'';
+  return '<tr><td>'+names[i]+'</td><td>'+f(r[k+'20'])+'</td><td>'+f(r[k+'50'])+'</td><td>'+f(100*r.exact,1)+'%</td><td>'+f(r.acquisitions,1)+'</td><td class="'+cls+'">'+(i?signed(r[g])+' ['+signed(r[g+'_lo'])+' … '+signed(r[g+'_hi'])+']':'База')+'</td></tr>'
+ }).join('');
+ el('note').textContent={d:'Сравнение в текущей позиции, включая незавершённые эпизоды и выходы за пределы.',best:'Рекомендация среди полученных кадров. Стоимость возврата здесь не учтена.',paid:'Последний запрос зарезервирован для возврата в лучшую измеренную точку. Завершённые эпизоды сохраняют итог.'}[k];
+ el('lines').hidden=!(p!=='setting'&&sample==='three_seeds'&&scope==='overall'&&k!=='paid');
+ if(el('lines').hidden)return;
+ const series=[0,8,9,11,66].map(n=>D.curves[[n?p:'common',n?m:'ctf',n,k==='d'?'physical':'recommended'].join('/')]);
+ const colors=['var(--sea)','light-dark(#7861b5,#b9a2ff)','light-dark(#a06b00,#f4c652)','var(--hot)','light-dark(#2368a1,#7cbcf2)'];
+ el('legend').innerHTML=names.map((q,i)=>'<span style="color:'+colors[i]+'">'+q+'</span>').join('');
+ const w=Math.max(270,el('plot').clientWidth),h=264,x=i=>36+(w-56)*i/49,top=Math.ceil(Math.max(...series.flat())),y=v=>224-v*204/top;
+ let html='';
+ for(let i=0;i<=top;i+=2)html+='<path d="M32 '+y(i)+' H'+(w-12)+'" stroke="var(--rule)"/><text x="12" y="'+(y(i)+4)+'">'+i+'</text>';
+ for(let a of [1,10,20,30,40,50])html+='<text x="'+x(a-1)+'" y="249" text-anchor="middle">'+a+'</text>';
+ for(const i of [1,2,4,0,3])html+='<polyline stroke="'+colors[i]+'" stroke-width="'+([0,3].includes(i)?2.7:1.7)+'" stroke-dasharray="'+['none','4 3','8 3','none','2 3'][i]+'" fill="none" points="'+series[i].map((v,j)=>x(j)+','+y(v)).join(' ')+'"/>';
+ el('plot').setAttribute('height',h);el('plot').innerHTML='<g font-size="12" fill="currentColor">'+html+'</g>'
+}
+el('panels').innerHTML=Object.entries(D.panels).map(([n,ids])=>'<p><b>'+n+'</b> · '+ids.join(' · ')+'</p>').join('');
+for(const id of ['mode','protocol','sample','scope','measure'])el(id).onchange=refresh;
+window.addEventListener('resize',refresh);refresh()
+</script></body></html>
