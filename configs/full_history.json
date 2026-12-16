@@ -56,6 +56,11 @@
     "trace_episodes": 2
   },
   "variants": {
+    "attention17": {
+      "features": [{"name": "upstream"}, {"name": "tensor"}],
+      "actions": {"mode": "factorized", "limit": 2},
+      "encoder": {"name": "past_attention", "width": 64, "heads": 2}
+    },
     "upstream_axis": {
       "features": [{"name": "upstream"}],
       "actions": {"mode": "axis", "limit": 2}
