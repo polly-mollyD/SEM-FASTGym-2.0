@@ -107,6 +107,31 @@ manifest does not identify which volumes share a specimen.
 | `validation/summary.csv`, `validation/summary.json` | Exact and macro success, failure distance, acquisition counts and timing |
 | `validation/scenarios.json`, `validation/ppo.json` | Matched starts, episode outcomes and example trajectories |
 
+## Team experiment logging
+
+Give Codex the owner, hypothesis, output directory and agreed primary evaluation.
+For example, “Log outputs/run17 for Alex. We tested whether axis moves reduce exits.
+Use validation as the primary evaluation.” Share the run folder if another teammate
+is handling publication. Codex needs access to the files in the current session.
+
+```powershell
+& $py -m sem_agent.train --variant upstream_axis --owner Alex --hypothesis "Axis moves reduce exits" --output outputs/run17
+& $py -m sem_agent.evaluate --model outputs/run17/model.zip --split val --primary --output outputs/run17/validation
+```
+
+Training saves a local `tracker.json` with a fresh UUID, resolved model details,
+UTC timestamps and measured PPO counters. Keep it with the artifacts. A new
+seed or retraining needs a new directory. Completed means training finished.
+Only one successful `--primary` attachment is allowed per UUID. Omit the flag for
+extra evaluations. The original benchmark output is in `ppo.benchmark.json`.
+
+The [source workbook](https://docs.google.com/spreadsheets/d/17un68RP21mOVSMKM_-4gZlXDsiZCTwmc/edit)
+still needs one team conversion to native Google Sheets, formula and validation
+checks, and an authenticated designated writer. Share that single link with Codex.
+Training and evaluation work offline. Publication is a separate Codex operation.
+Until the writer confirms a row and UUID, treat the record as local only.
+See [writer procedure](AGENTS.md) and [field definitions](SEM_FASTGym_Tracker_Instructions.md).
+
 ## Change an experiment
 
 Edit [configs/full_history.json](configs/full_history.json) or select a named

@@ -36,6 +36,7 @@ Dataset = "https://doi.org/10.5281/zenodo.25042491"
 
 [project.optional-dependencies]
 agent = [
+    "filelock>=3.12",
     "stable-baselines3>=2.4",
     "torch>=2.2",
 ]
