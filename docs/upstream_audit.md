@@ -7,7 +7,7 @@ Checked on 2026-12-15 in the SEM-FASTGym 2.0 checkout. See the
 
 - The checkout started at `8d45622df80a8d46442c86603ebf52f77fdfb679`. Its only
   change from `95d5048c8623050ba747a8a16940952c23c87350` was the project brief
-  [AGENT.md](../AGENT.md). The latter revision identifies the simulator and
+  `AGENT.md`. The latter revision identifies the simulator and
   benchmark used here. Both revisions refer to the local repository history.
 - The [original simulator, Gym wrappers and paper agent](../sem_fastgym/),
   [baseline methods](../baselines/), [pretrained bundle](../pretrained/) and

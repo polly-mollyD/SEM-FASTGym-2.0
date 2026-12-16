@@ -5,7 +5,7 @@ import gymnasium as gym
 from sem_fastgym import SEMSimulator
 from sem_fastgym.simulator import TRUNCATED
 
-from .actions import ActionTable
+from .actions import build_actions
 from .config import Experiment
 from .observations import Observer
 from .rewards import OracleReward
@@ -18,11 +18,11 @@ class HistoryEnv(gym.Env):
             config.dataset_root, volume_ids=config.volumes("train"),
             max_steps=config.max_steps, open_world_margin=config.open_world_margin,
         )
-        self.actions = ActionTable(**config.actions)
+        self.actions = build_actions(**config.actions)
         self.observer = Observer(config, config.training.cache_size)
         self.oracle = OracleReward(config.reward)
         self.observation_space = self.observer.memory.space
-        self.action_space = gym.spaces.Discrete(len(self.actions.table))
+        self.action_space = self.actions.space
 
     def reset(self, *, seed=None, options=None):
         super().reset(seed=seed)
