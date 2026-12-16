@@ -66,11 +66,11 @@ Wording matters: the claims below replace the fold-0 statements of v6, several o
 
 - **Band edges follow `main`:** 0.02, 0.06, 0.12, 0.24, 0.45 cycles/pixel, 8 axial sectors modulo pi,
   angle 0 along increasing image columns, positive toward increasing rows (`Polar` in
-  `sem_agent/features.py`). The research package default now uses the same edges (changed in `sem_research`
-  and `configs/features.yaml`); the feature bank was built with the old edges (0.025, 0.06, 0.12, 0.22,
-  0.38), so the F group must be recomputed; the T group and U values are unaffected. Research sector bins are
-  edge-aligned while `main`'s are centred (half-sector offset), and the research code subtracts a noise floor;
-  the parity test (section 5) pins both. Every table states the edges it used.
+  `sem_agent/features.py`). Research Polar v2 (the default) uses these edges, sectors centred at k*pi/8 and no
+  spectral threshold, and matches `main` bin for bin (`tests/test_polar_alignment.py`). Legacy v1 used
+  (0.025, 0.06, 0.12, 0.22, 0.38), sectors starting at k*pi/8 and a power threshold. Feature banks built
+  before this change hold v1 F columns: recompute F01-F06 and refit affected models. T and U values are
+  unchanged. See `docs/controller_24_aligned.md` for the paired rerun. Every table states the edges it used.
 - **Package layout:** the research package defines `sem_agent.features` as a package while `main` has
   `sem_agent/features.py`. One path, one adapter; existing column meanings never change silently (bump the
   schema version in `ppo.py` if one does).

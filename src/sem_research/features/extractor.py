@@ -26,7 +26,8 @@ class FeatureExtractor:
             raise ValueError(f"Unknown groups {sorted(unknown)}")
         self._groups = {key: REGISTRY[key] for key in config.groups}
         scalars = tuple(s for g in self._groups.values() for s in g.scalars)
-        self.schema = Schema(config, scalars, max(g.min_side for g in self._groups.values()))
+        self.schema = Schema(config, scalars, max(g.min_side for g in self._groups.values()),
+                             version=1 if config.polar_convention=="legacy" else 2)
         self.digest = self.schema.digest
         self.cache_dir = Path(cache_dir) if cache_dir is not None else None
         if self.cache_dir is not None:
@@ -36,7 +37,10 @@ class FeatureExtractor:
     @classmethod
     def from_schema(cls, serialized: str):
         data = json.loads(serialized)
-        ext = cls(FeatureConfig(**data["config"]))
+        options=dict(data["config"])
+        if data.get("version")==1:
+            options.setdefault("polar_convention","legacy")
+        ext = cls(FeatureConfig(**options))
         if data != json.loads(ext.schema.serialize()):
             raise ValueError("Incompatible schema")
         return ext

@@ -1,5 +1,5 @@
 # Parity between sem_agent (policy features, main) and sem_research (research features) on shared columns (#13).
-# Tolerances: U01/U02 agree to float noise; T group differs only by border handling; F group by the noise-floor mask.
+# Tolerances: U01/U02 agree to float noise; T group differs only by border handling; F group is bin-exact (test_polar_alignment).
 import numpy as np, pytest
 from sem_agent.features import FeatureExtractor as Main
 from sem_research.features import FeatureConfig, FeatureExtractor as Res
