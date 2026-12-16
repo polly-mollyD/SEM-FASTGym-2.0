@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SEM · Feature atlas</title>
+<style>
+:root{--ink:#152f43;--sea:#006a65;--fade:#4c6575;--line:#d6e0e5;--bg:#f4f7f8;--paper:#fff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1480px,96%);margin:0 auto;padding:24px 12px}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(23px,3vw,32px);letter-spacing:-.03em}h2{font-size:20px;letter-spacing:-.02em}h3{font-size:17px}
+p,small{color:var(--fade)}small{font-size:13px}
+header,.row,.tools,nav,.legend{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.row{justify-content:space-between}
+.eyebrow{font-size:12px;letter-spacing:1.6px;color:var(--sea);font-weight:700;text-transform:uppercase}
+nav{gap:4px;padding:4px;background:#e4ebef;border-radius:10px}
+button,select{font:inherit;color:inherit;background:white;cursor:pointer;border:1px solid var(--line);border-radius:8px;padding:8px 13px}
+button:hover,select:hover{border-color:var(--sea);color:var(--sea)}
+nav button{background:transparent;border:0;font-weight:600}
+nav button[aria-pressed=true]{background:var(--paper);color:var(--sea);box-shadow:0 1px 5px #0e233317}
+.tools{margin:18px 0 12px;align-items:flex-end}
+label{font-size:13px;color:var(--fade);font-weight:600}
+select{display:block;color:var(--ink);margin-top:5px;font-size:15px;max-width:100%;font-weight:500}
+#variable{width:100%}.flex{flex:1;min-width:min(100%,240px)}
+.box{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:16px;min-width:0}
+#axisControls{display:flex;gap:12px;flex-wrap:wrap}
+#axisControls label{display:grid;grid-template-columns:47px minmax(68px,105px);align-items:center;gap:4px;padding:9px 5px}
+output{font-size:15px;font-weight:600;color:var(--ink)}
+input{width:100%;accent-color:var(--sea);cursor:pointer}
+.legend{font-size:13px;gap:9px}
+.swatch{height:10px;width:clamp(120px,13vw,230px);border-radius:4px}
+.key{display:inline-block;width:14px;height:14px;background:#287a95;border-radius:3px;position:relative}
+.key.pick{outline:2px solid #142e43;border:2px solid #fff}
+.key.high:after,.cell.high:after{content:"";position:absolute;width:0;height:0;top:1px;right:1px;border-top:8px solid #ff6a35;border-left:8px solid transparent;filter:drop-shadow(0 0 1px #673516)}
+#bar{margin:12px 0;gap:8px;background:#fff;border-radius:10px;padding:10px 12px;border:1px solid var(--line)}
+.maps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.map{padding:14px;display:flex;flex-direction:column;gap:10px}
+.grid{display:grid;gap:1px;width:100%;aspect-ratio:1;min-width:0}
+.tick{display:grid;place-items:center;font-size:12px;color:var(--fade);line-height:1}
+.cell{border:none;position:relative;padding:0;border-radius:2px;min-width:0;min-height:0}
+.cell.pick{box-shadow:0 0 0 2px #132f43,inset 0 0 0 2px white;z-index:1}
+.cell:focus-visible,.cell:hover{z-index:2;outline:3px solid #51369b;outline-offset:1px}
+.mapFooter{font-size:13px;color:var(--fade);margin-top:auto}
+#photo{display:block;width:100%;aspect-ratio:1;background:#23384a;border-radius:6px;object-fit:contain}
+#reading{font-size:20px;letter-spacing:-.02em}
+#file{font-size:12px;overflow-wrap:anywhere}
+#detail{margin-top:14px}
+.scores{display:grid;grid-template-columns:repeat(6,1fr);gap:22px;margin-top:12px}
+.score{min-width:0}.score strong{font-size:18px}
+.track{height:6px;border-radius:5px;background:#e8eef0;margin:6px 0}
+.fill{height:100%;border-radius:5px;background:var(--sea)}
+#rank{margin-top:20px}
+.tableWrap{margin-top:14px;overflow-x:auto}
+table{width:100%;border-spacing:0;font-size:14px}
+th,td{text-align:right;border-bottom:1px solid #e8edf0;padding:8px}
+th{background:#edf3f5;white-space:nowrap}td:first-child,th:first-child{text-align:left}
+th button,td button{padding:2px;border:none;background:none;text-align:inherit;font-weight:600}
+td button{color:var(--sea)}
+td.numeric{min-width:75px}
+tr:hover{background:#edf6f6}
+tr.current td:first-child{box-shadow:inset 4px 0 var(--sea)}
+footer{margin-top:20px;color:var(--fade);font-size:12px}
+#tooltip{position:fixed;z-index:4;pointer-events:none;background:#102d3e;color:white;font-size:13px;border-radius:6px;padding:6px 10px;box-shadow:0 4px 12px #11223322}
+details{margin-top:14px}summary{color:var(--sea);font-weight:600;cursor:pointer}
+details p{margin:6px 0;max-width:1000px}
+[hidden]{display:none!important}
+@media(max-width:1120px){.maps{grid-template-columns:repeat(3,minmax(0,1fr))}.photoPanel{grid-column:span 3;display:grid;grid-template-columns:200px 1fr;grid-template-rows:auto 1fr;align-items:start}.photoPanel #photo{grid-row:1/3;grid-column:1}.photoPanel .mapFooter{margin:0}.scores{grid-template-columns:repeat(3,1fr)}}
+@media(max-width:790px){.maps{grid-template-columns:repeat(2,minmax(0,1fr))}.photoPanel{grid-column:auto;display:flex}.photoPanel #photo{order:0}.photoPanel .mapFooter{margin-top:auto}main{padding:15px 3px}.tools label{max-width:100%}.scores{gap:12px}}
+@media(max-width:535px){.maps{grid-template-columns:1fr}.scores{grid-template-columns:repeat(2,1fr)}.tools>label{width:100%}select{width:100%}.legend{gap:7px}.box{padding:12px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div><div class="eyebrow" id="scope"></div><h1>SEM feature atlas</h1></div>
+<nav aria-label="View"><button id="explore" aria-pressed="true">Slice maps</button><button id="compare" aria-pressed="false">All 66 features</button></nav>
+</header>
+<section id="slices">
+<div class="tools">
+<label>Training volume<select id="volume"></select></label>
+<label class="flex">Feature<select id="variable"></select></label>
+<div id="axisControls"></div>
+<button id="reset">Expert point</button>
+</div>
+<div class="row"><small id="meta"></small><small>Pick a cell to update all three slices and the recorded image.</small></div>
+<div id="bar" class="row">
+<div class="legend"><strong id="scaleName"></strong><span id="lo"></span><span class="swatch" id="scale"></span><span id="hi"></span></div>
+<div class="legend"><i class="key pick"></i> Selected point <i class="key high"></i> Slice maximum <span>·</span> 0, 0, 0 = expert</div>
+</div>
+<div class="maps">
+<div class="box map" id="map0"></div><div class="box map" id="map1"></div><div class="box map" id="map2"></div>
+<div class="box map photoPanel">
+<div class="row"><h3>Recorded frame</h3><small id="place"></small></div>
+<img id="photo" alt="Selected real SEM frame">
+<div class="mapFooter"><small id="file"></small><div><strong id="reading"></strong> <span id="unit"></span></div><div id="dac"></div></div>
+</div>
+</div>
+<div class="box" id="detail">
+<div class="row"><h2 id="effect"></h2><small id="statScope"></small></div>
+<div id="scores" class="scores"></div>
+</div>
+</section>
+<section class="box" id="rank" hidden>
+<div class="row"><div><h2>Sensitivity across training volumes</h2><p>Sort by a column or open a feature to inspect its maps.</p></div>
+<label>Measure<select id="measure"><option value="variance">Variance share (%)</option><option value="step">One-step change (% of range)</option><option value="odd">Sign asymmetry (% of variance)</option><option value="center">Unique peak at zero (volumes)</option></select></label></div>
+<p id="explain" style="margin-top:12px"></p>
+<div class="tableWrap"><table><thead id="thead"></thead><tbody id="tbody"></tbody></table></div>
+</section>
+<details><summary>How to read these measurements</summary>
+<p>Each map uses one recorded volume. All three maps use its full range for the selected feature. Signed channels use symmetric limits around zero. The first coordinate increases to the right, the second upwards. Only a slice with the third coordinate at zero contains the expert setting.</p>
+<p>The summary uses the median and interquartile range across training volumes. Each axis share measures variation of its average profile over the entire grid. Pairwise shares capture additional variation after removing both individual profiles. The three-way remainder is omitted. Medians need not sum to 100%.</p>
+<p>One-step change is the median absolute difference between neighboring settings, divided by the feature's 95th minus 5th percentile in that volume. Sign asymmetry is the variance share of the odd part of the mean profile. Unique peaks use only lines through the expert point. There is one observation per cell. Sensitivity alone cannot establish prediction accuracy or separate signal from noise.</p>
+<p>Band indices 0–3 span 0.025, 0.06, 0.12, 0.22 and 0.38 cycles per pixel. Angle indices 0–7 start at 0° and advance by 22.5° from image columns toward rows. Missing values are gray. Images load from the original dataset beside the project.</p>
+</details>
+<footer id="credit"></footer>
+</main>
+<div id="tooltip" hidden></div>
+<script id="data" type="application/json">__PAYLOAD__</script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const data=JSON.parse($("data").textContent), axes="ZXY", volumes=Object.keys(data.volumes);
+const options=(id,names)=>names.forEach((s,i)=>$(id).add(new Option(s,i)));
+options("volume",volumes);
+options("variable",data.features.map(f=>f.group+" · "+f.name));
+$("scope").textContent="Fold "+data.fold+"   /   "+volumes.length+" training volumes";
+$("credit").textContent="Zhang et al. · SEM-FASTGym v1.0 · DOI 10.5281/zenodo.25042491 · CC BY 4.0 · Offline evaluation only";
+$("statScope").textContent="Median and middle 50% across "+volumes.length+" volumes · % of variance";
+const fmt=v=>!Number.isFinite(v)?"—":Number(v.toPrecision(5)).toString();
+const sign=x=>x>0?"+"+x:String(x);
+const text=(tag,str,cls="")=>{const t=document.createElement(tag);t.textContent=str;t.className=cls;return t};
+const places=[[0,1,2],[0,2,1],[1,2,0]];
+let vol,vid,n,h,buff,dim=data.features.length,idx=0,coords=[0,0,0],lo,hi,palette;
+let sortKey="",direction=1;
+function row(p){return ((p[0]+h)*n+p[1]+h)*n+p[2]+h}
+function value(p){return buff[row(p)*dim+idx]}
+function rgb(hex){return [1,3,5].map(i=>parseInt(hex.slice(i,i+2),16))}
+function color(v){
+ if(!Number.isFinite(v))return "#bfc9cd";
+ const s=(hi===lo ? .5 :(v-lo)/(hi-lo))*(palette.length-1);
+ const j=Math.min(palette.length-2,Math.max(0,Math.floor(s)));
+ return "rgb("+palette[j].map((c,k)=>Math.round(c+(s-j)*(palette[j+1][k]-c))).join(",")+")"
+}
+for(let i=0;i<3;i++){
+ const label=text("label",""),out=text("output",""),slider=document.createElement("input");
+ slider.type="range";slider.step=1;slider.setAttribute("aria-label",axes[i]+" coordinate");
+ slider.id="axis"+i;out.id="out"+i;
+ slider.oninput=()=>{coords[i]=Number(slider.value);render()};
+ label.append(out,slider);$("axisControls").append(label)
+}
+function changeVolume(){
+ vid=volumes[+$("volume").value];vol=data.volumes[vid];n=+vol.info.grid_size;h=(n-1)/2;
+ buff=new Float32Array(Uint8Array.from(atob(vol.raw),c=>c.charCodeAt(0)).buffer);
+ coords=[0,0,0];
+ for(let i=0;i<3;i++){$("axis"+i).min=-h;$("axis"+i).max=h}
+ $("meta").textContent=vid+"   ·   "+n+"³ grid   ·   "+(vol.info.magnification_x?Number(vol.info.magnification_x).toLocaleString("en-US")+"×":"magnification unavailable")+"   ·   DAC per step "+steps().join(" / ");
+ changeFeature()
+}
+function steps(){return ["step_dz_dac","step_dsx_dac","step_dsy_dac"].map(k=>+vol.info[k])}
+const variance=[["Z","Z_main_pct"],["X","X_main_pct"],["Y","Y_main_pct"],["Z × X","ZX_pct"],["Z × Y","ZY_pct"],["X × Y","XY_pct"]];
+function changeFeature(){
+ idx=+$("variable").value;
+ const f=data.features[idx],item=data.metadata[idx],signed=f.transform==="difference";
+ const values=Array.from({length:n*n*n},(_,i)=>buff[i*dim+idx]).filter(Number.isFinite);
+ lo=Math.min(...values);hi=Math.max(...values);
+ if(signed){hi=Math.max(-lo,hi);lo=-hi}
+ const colors=signed?data.div:data.seq;palette=colors.map(rgb);
+ $("scale").style.background="linear-gradient(90deg,"+colors.join(",")+")";
+ $("lo").textContent=fmt(lo);$("hi").textContent=fmt(hi);$("unit").textContent=f.unit==="1"?"":f.unit;
+ $("scaleName").textContent=f.name;
+ $("effect").textContent=f.name+" · axis effects";
+ $("scores").replaceChildren();
+ for(const [name,key] of variance){
+  const cell=text("div","","score"),line=text("div","","row"),track=text("div","","track"),fill=text("div","","fill");
+  line.append(text("span",name),text("strong",item[key]?(+item[key]).toFixed(1)+"%":"—"));
+  fill.style.width=(+item[key])+"%";track.append(fill);
+  cell.append(line,track,text("small",item[key]?(+item[key+"_q1"]).toFixed(1)+" – "+(+item[key+"_q3"]).toFixed(1)+"%":"Unavailable"));
+  $("scores").append(cell)
+ }
+ render()
+}
+function hover(btn,label){
+ const tip=$("tooltip"),r=btn.getBoundingClientRect();
+ tip.textContent=label;tip.hidden=false;
+ tip.style.left=Math.max(2,Math.min(r.left,innerWidth-tip.offsetWidth-5))+"px";
+ tip.style.top=Math.max(2,r.top-tip.offsetHeight-5)+"px"
+}
+function drawMap(number){
+ const [a,b,c]=places[number],panel=$("map"+number),title=text("div","","row");
+ title.append(text("h3",axes[a]+" × "+axes[b]),text("small",axes[c]+" fixed at "+sign(coords[c])));
+ const grid=text("div","","grid"),cells=[];
+ grid.style.gridTemplateColumns="22px repeat("+n+",minmax(0,1fr))";
+ grid.style.gridTemplateRows="repeat("+n+",minmax(0,1fr)) 22px";
+ let max=-Infinity,peak=null;
+ for(let y=h;y>=-h;y--){
+  grid.append(text("span",sign(y),"tick"));
+  for(let x=-h;x<=h;x++){
+   const p=coords.slice();p[a]=x;p[b]=y;const v=value(p);
+   if(v>max){max=v;peak=p}
+   const btn=text("button","","cell"),label="Z "+sign(p[0])+" · X "+sign(p[1])+" · Y "+sign(p[2])+"  /  "+fmt(v);
+   btn.style.background=color(v);btn.setAttribute("aria-label",label);
+   if(coords[a]===x&&coords[b]===y)btn.classList.add("pick");
+   btn.onmouseenter=btn.onfocus=()=>hover(btn,label);
+   btn.onmouseleave=btn.onblur=()=>{$("tooltip").hidden=true};
+   btn.onclick=()=>{const keyboard=btn.matches(":focus-visible");coords=p;render();if(keyboard)panel.querySelector(".pick").focus()};
+   cells.push([btn,v]);grid.append(btn)
+  }
+ }
+ grid.append(text("span",""));
+ for(let x=-h;x<=h;x++)grid.append(text("span",sign(x),"tick"));
+ const peaks=cells.filter(pair=>pair[1]===max);
+ peaks.forEach(([btn])=>btn.classList.add("high"));
+ const note=peak?"Max "+fmt(max)+" at "+axes[a]+" "+sign(peak[a])+", "+axes[b]+" "+sign(peak[b])+(peaks.length>1?" · "+peaks.length+" tied":""):"No valid cells";
+ panel.replaceChildren(title,grid,text("div",note,"mapFooter"))
+}
+function render(){
+ $("tooltip").hidden=true;
+ for(let i=0;i<3;i++){
+  $("axis"+i).value=coords[i];$("out"+i).textContent=axes[i]+" "+sign(coords[i]);drawMap(i)
+ }
+ const file=vol.images[row(coords)];
+ $("place").textContent="Z, X, Y   ("+coords.map(sign).join(", ")+")";
+ $("file").textContent=file;
+ $("photo").alt="Recorded "+vid+" frame "+file;
+ $("photo").src=data.base+"/"+vid+"/"+encodeURIComponent(file);
+ $("reading").textContent=fmt(value(coords));
+ $("dac").textContent="DAC offsets  "+coords.map((v,i)=>sign(v*steps()[i])).join(" / ")
+}
+$("photo").onerror=()=>{$("file").textContent="PNG unavailable. Keep the atlas and data in their original folders."};
+const definitions={
+ variance:[variance,"Fraction of variation associated with each axis or pair. Values are medians across volumes."],
+ step:[Array.from(axes,a=>[a,a+"_step_pct_span"]),"Typical absolute change over a single step, relative to the 5th–95th percentile range in each volume."],
+ odd:[Array.from(axes,a=>[a,a+"_odd_pct"]),"Variation in the mean response that changes sign when the axis is reversed. Low values can indicate symmetry."],
+ center:[Array.from(axes,a=>[a,a+"_center_unique_max"]),"Number of training volumes where the unique maximum on a one-axis sweep occurs at zero, with both other axes at zero."]
+};
+function table(){
+ const [columns,help]=definitions[$("measure").value];
+ $("explain").textContent=help;
+ const header=document.createElement("tr"),rows=data.metadata.map((r,i)=>({r,i}));
+ for(const [name,key] of [["Feature","feature"],...columns]){
+  const th=text("th",""),b=text("button",name+(sortKey===key?(direction===1?" ↑":" ↓"):""));
+  b.onclick=()=>{direction=sortKey===key?-direction:key==="feature"?1:-1;sortKey=key;table()};
+  th.append(b);header.append(th)
+ }
+ $("thead").replaceChildren(header);$("tbody").replaceChildren();
+ if(sortKey)rows.sort((a,b)=>direction*(sortKey==="feature"?a.r.feature.localeCompare(b.r.feature):a.r[sortKey]-b.r[sortKey]));
+ const isCount=$("measure").value==="center",cap=isCount?volumes.length:Math.max(...rows.flatMap(({r})=>columns.map(c=>+r[c[1]])));
+ for(const {r,i} of rows){
+  const tr=text("tr","",i===idx?"current":""),td=text("td",""),b=text("button",r.group+"  ·  "+r.feature);
+  b.onclick=()=>{$("variable").value=i;changeFeature();view(false);window.scrollTo(0,0)};
+  td.append(b);tr.append(td);
+  for(const [,key] of columns){
+   const v=+r[key],cell=text("td",r[key]===""?"—":isCount?v+" / "+cap:v.toFixed(1)+"%","numeric");
+   const q=cap>0?100*v/cap:0;
+   cell.style.background="linear-gradient(90deg,#c5e8e1 "+q+"%,transparent "+q+"%)";
+   if(r[key+"_n"])cell.title="Middle 50%  "+(+r[key+"_q1"]).toFixed(1)+" – "+(+r[key+"_q3"]).toFixed(1)+"%   ·   "+r[key+"_n"]+" volumes";
+   tr.append(cell)
+  }
+  $("tbody").append(tr)
+ }
+}
+function view(ranking){
+ $("slices").hidden=ranking;$("rank").hidden=!ranking;
+ $("explore").setAttribute("aria-pressed",String(!ranking));$("compare").setAttribute("aria-pressed",String(ranking));
+ if(ranking)table()
+}
+$("measure").onchange=()=>{sortKey="";table()};
+$("compare").onclick=()=>view(true);$("explore").onclick=()=>view(false);
+$("reset").onclick=()=>{coords=[0,0,0];render()};
+$("volume").onchange=changeVolume;$("variable").onchange=changeFeature;
+changeVolume()
+</script>
+
+</body>
+</html>
