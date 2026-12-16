@@ -121,12 +121,42 @@ seed or retraining needs a new directory. Completed means training finished.
 Only one successful `--primary` attachment is allowed per UUID. Omit the flag for
 extra evaluations. The original benchmark output is in `ppo.benchmark.json`.
 
-The [source workbook](https://docs.google.com/spreadsheets/d/17un68RP21mOVSMKM_-4gZlXDsiZCTwmc/edit)
-still needs one team conversion to native Google Sheets, formula and validation
-checks, and an authenticated designated writer. Share that single link with Codex.
-Training and evaluation work offline. Publication is a separate Codex operation.
-Until the writer confirms a row and UUID, treat the record as local only.
-See [writer procedure](AGENTS.md) and [field definitions](SEM_FASTGym_Tracker_Instructions.md).
+Shared runs live in [experiments/](experiments/) as one JSON file per training
+UUID. After each experiment, the agent assembles the record from local artifacts,
+validates it and publishes it through Git when authorized. See the
+[recording instructions](record_experiment_data.md) and
+[example run](experiments/attention17-seed0.json).
+
+## Seven-feature PPO with cross-attention
+
+Run the `attention17` variant with a fresh output directory for each experiment.
+
+```powershell
+& $py -m sem_agent.train --variant attention17 --timesteps 8192 --seed 0 --output outputs/attention17-seed0
+& $py -m sem_agent.evaluate --model outputs/attention17-seed0/model.zip --primary --output outputs/attention17-seed0/validation
+```
+
+The upstream group supplies `steer_lmin_s2` and `polar_total`. The tensor group
+adds `lambda_min`, `lambda_max`, `anisotropy`, `axial_cos` and `axial_sin`.
+Each row contains relative Z/X/Y, the seven transformed measurements, changes
+from the first and previous images, and validity flags by default. Set
+`memory.validity_flags` to `false` in the config to omit those columns; invalid
+measurements still contribute zero values. The current row queries all earlier
+acquisitions. The MLP receives the 64-value attention result (zeros on reset),
+the current 45-value row by default and the remaining budget.
+
+PPO samples four categorical heads. Each of Z, X and Y chooses a delta from
+−2 through +2. The fourth head chooses acquire or STOP. STOP ignores all
+deltas. Acquiring with three zero deltas spends one image at the same position.
+Evaluation selects each head's most likely value.
+
+In [the configuration](configs/full_history.json), edit `training.head` for the
+actor and critic hidden layers, `training.ppo.learning_rate` for the optimizer,
+`reward` for the baseline oracle coefficients and `training.total_timesteps` for
+the training budget. The CLI flag `--timesteps` overrides that budget. PPO
+finishes whole rollouts. Use `tracker.json` for actual counters, `progress.csv`
+for training curves and `validation/summary.csv` for matched comparisons.
+Keep the same split, seed, scenario manifest and budget across evaluations.
 
 ## Change an experiment
 
@@ -142,7 +172,6 @@ two original descriptors.
 | To investigate | Compare |
 | --- | --- |
 | Joint moves versus one axis at a time | `upstream_joint` and `upstream_axis` |
-| Added gradient, tensor and Fourier features | Default and `upstream_joint` |
 | Registered U/T/F research feature bank | Default and `registry_features` |
 | Within-episode changes | Default, `absolute_only` and `relative_only` |
 | Paired Gaussian blur estimates | Default and `spectral` |

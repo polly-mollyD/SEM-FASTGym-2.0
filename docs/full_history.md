@@ -78,20 +78,20 @@ To override `training.ppo` inside a variant, provide the full PPO options there.
 
 | `--variant` | Change from the default |
 | --- | --- |
-| omitted | Upstream pair, gradient, tensor and polar groups, all memory channels, masked MLP and joint ±2 |
+| omitted | Registry U01 (`steer_lmin_s2`), all memory channels, masked MLP and axis ±2 |
 | `upstream_axis` | Upstream descriptors alone and the authors' 13-action ordering |
 | `u01_axis` | Registry U01 (`steer_lmin_s2`) alone with the 13-action ordering |
-| `registry_features` | All 66 registered U/T/F descriptors with the default joint action set |
+| `registry_features` | All 66 registered U/T/F descriptors with the default axis action set |
 | `upstream_joint` | Upstream descriptors alone and the full joint action table |
 | `absolute_only` | Remove the two within-episode difference channels |
 | `relative_only` | Use only first-frame and previous-frame changes |
 | `spectral` | Append paired covariance fits to the default observations |
 | `attention` | Replace the shared MLP encoder with two-head cross-attention |
 
-For example, compare the action sets by running `upstream_axis` and `upstream_joint`
-with the same training seed, then compare `upstream_joint` with the default to isolate
-the additional descriptors. The three experiments retain full memory. The plain47 ONNX
-reference has its own architecture, training set and training budget.
+For example, compare `upstream_axis` and `upstream_joint` with the same training seed
+to compare action sets, then compare the default with `registry_features` to compare
+feature sets with the same axis actions. The plain47 ONNX reference has its own
+architecture, training set and training budget.
 `u01_axis` isolates the upstream U01 scalar through the research registry adapter.
 `registry_features` passes the U/T/F blocks from `configs/features.yaml` through the
 research extractor; see the feature research README for its scaling, masks and FFT noise
@@ -135,10 +135,11 @@ Train a fresh model after changing its inputs, encoder, budget or action table.
 
 ### Observations and actions
 
-- The input is a 2-D grayscale image, both dimensions at least 16 pixels. The simulator
-  supplies uint8. Uint16 uses the high byte. Other numeric input must use finite
-  intensities in [0, 255] and is rounded to uint8. No resizing or per-frame stretching
-  is applied to our features.
+- The input is a 2-D grayscale image. The selected feature groups set the minimum
+  dimensions: the default registry U01 extractor requires at least 126 pixels per side.
+  The simulator supplies uint8. Uint16 uses the high byte. Other numeric input must use
+  finite intensities in [0, 255] and is rounded to uint8. No resizing or per-frame
+  stretching is applied to our features.
 - `upstream` calls the original `fft_polar_features` with its exact pixel-bin settings.
   `gradient` computes Sobel energy, Laplacian variance and mean gradient magnitude.
   `tensor` gives two eigenvalues, anisotropy and two signed axial components.
@@ -146,15 +147,18 @@ Train a fresh model after changing its inputs, encoder, budget or action table.
   and axial sectors modulo π. Angle zero is the image column direction, positive toward
   increasing rows. `contrast` adds standard deviation and clipping fraction.
 - Each fresh image adds one immutable raw record with the observed relative position,
-  values and validity flags. The default has one scalar descriptor. Each of the
-  absolute, first and previous channels carries one value and one validity flag.
-  With three position coordinates, `history` is 25 × 255. `mask`, one-hot `current`
-  and normalized remaining `budget` are separate float32 arrays. Padding is masked
-  before the first learned operation. Current and past rows never use future observations.
+  values and validity flags. The default has one scalar descriptor. With the default
+  three memory channels and validity flags enabled, `history` is 25 × 9 (three position
+  values plus three feature values and three flags). Set `memory.validity_flags` to
+  `false` to omit validity columns; invalid values remain zero and `history` becomes
+  25 × 6 for this config. `mask`, one-hot `current` and normalized remaining `budget`
+  are separate float32 arrays. Padding is masked before the first learned operation.
+  Current and past rows never use future observations.
 - Nonnegative values use `log(max(q, 0) + epsilon)`. `memory.floors` overrides epsilon
   by feature name. Signed axial components stay linear. Differences subtract the
   transformed initial or previous values. Missing comparisons and invalid channels
-  are zero with a validity flag. Only the current episode supplies references.
+  are zero; with validity flags enabled, their flags are also exposed. Only the current
+  episode supplies references.
 - The optional `spectral_fit` compares log FFT magnitudes at the same frequencies with
   the first and/or previous frame. It fits signed ΔΣxx, ΔΣxy, ΔΣyy and a log-gain
   intercept via robust least squares with the amplitude factor −2π². It reports RMS
@@ -163,9 +167,10 @@ Train a fresh model after changing its inputs, encoder, budget or action table.
 - Training can reuse deterministic scalar features keyed by image shape and pixel digest
   after acquisition. Set `training.cache_size` to zero to disable the in-process cache.
   Evaluation computes features afresh. Paired spectra and history reset every episode.
-- Actions use (Z, X, Y) lattice steps. ID 0 means STOP. Joint moves are lexicographic
-  triples from [−L, L] excluding (0, 0, 0). The default L=2 gives 125 choices including
-  STOP. Axis mode enumerates Z then X then Y with increasing nonzero steps per axis.
+- Actions use (Z, X, Y) lattice steps. ID 0 means STOP. The default axis mode uses
+  increasing nonzero steps per axis and gives 13 choices at L=2. Joint moves are
+  lexicographic triples from [−L, L] excluding (0, 0, 0); L=2 gives 125 choices including
+  STOP.
   There is no hidden-boundary action mask. The source of all privileged reward inputs
   is isolated in [rewards.py](../sem_agent/rewards.py).
 

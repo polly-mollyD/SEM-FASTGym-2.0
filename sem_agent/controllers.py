@@ -6,7 +6,7 @@ import numpy as np
 
 from sem_fastgym import EpisodeDone, SEMSimulator
 
-from .actions import STOP, Action, ActionTable
+from .actions import STOP, Action, ActionTable, FactorizedActions
 from .config import Experiment
 from .observations import Observer
 
@@ -14,13 +14,13 @@ from .observations import Observer
 class Policy:
     """Map a policy-safe snapshot to the public integer action contract."""
 
-    def __init__(self, model, actions: ActionTable):
+    def __init__(self, model, actions: ActionTable | FactorizedActions):
         self.model = model
         self.actions = actions
 
     def predict(self, observation, deterministic=True) -> Action:
         index, _ = self.model.predict(observation, deterministic=deterministic)
-        return self.actions.decode(np.asarray(index).item())
+        return self.actions.decode(np.asarray(index).item() if np.ndim(index) == 0 else index)
 
 
 class Controller:

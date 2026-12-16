@@ -44,7 +44,7 @@ def describe(cfg, env, model, meta):
     features = obs.extractor
     memory = obs.memory
     encoder = p.features_extractor
-    limit = max(abs(a.dz) for a in env.actions.table)
+    limit = env.actions.limit
     margin = cfg.open_world_margin
     r = cfg.reward
     groups = {type(g).__name__: g for g in features.groups}
@@ -95,7 +95,7 @@ def describe(cfg, env, model, meta):
         rl_training_algorithm=type(model).__name__,
         action_space=f"{cfg.actions.get('mode', 'joint')} categorical, {p.action_net.out_features} logits, "
                      "ID mapping in schema.json",
-        delta_stop=f"ZXY integer +/-{limit}, 0=STOP (no image), zero move excluded, "
+        delta_stop=f"ZXY integer +/-{limit}, {env.actions.stop_rule}, "
                    "no action masking, sampled training / argmax evaluation",
         learning_rate=float(optimizer.param_groups[0]["lr"]), gamma=model.gamma,
         training_settings=json.dumps(settings), n_envs=model.n_envs, rollout_steps=model.n_steps,

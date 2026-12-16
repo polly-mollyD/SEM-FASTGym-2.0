@@ -20,9 +20,13 @@ from sem_fastgym.features import DEFAULT_POLAR_CONFIG, fft_polar_features, steer
 
 @pytest.fixture
 def cfg(synthetic_dataset):
-    return replace(Experiment.load(), dataset_root=str(synthetic_dataset),
-                   split={"train": ["vol_01", "vol_02"], "val": ["vol_03"]},
-                   max_steps=9, open_world_margin=None)
+    return replace(
+        Experiment.load(), dataset_root=str(synthetic_dataset),
+        split={"train": ["vol_01", "vol_02"], "val": ["vol_03"]},
+        max_steps=9, open_world_margin=None,
+        features=[{"name": "upstream"}],
+        actions={"mode": "joint", "limit": 2},
+    )
 
 
 def test_actions():
@@ -47,12 +51,36 @@ def test_actions():
             Action(*delta)
 
 
+def test_factorized_moves_and_repeat(cfg):
+    env = HistoryEnv(replace(cfg, actions={"mode": "factorized", "limit": 2}))
+    np.testing.assert_array_equal(env.action_space.nvec, [5, 5, 5, 2])
+    assert env.actions.decode([4, 1, 2, 0]) == Action(2, -1, 0)
+    assert env.actions.decode([0, 4, 1, 1]) == STOP
+    for bad in ([2, 2, 2], [5, 2, 2, 0], [1, 1, 1, 2], [1.5, 2, 2, 0]):
+        with pytest.raises(ValueError):
+            env.actions.decode(bad)
+    env.reset(options={"volume_id": "vol_01", "start": (0, 0, 0)})
+    obs, _, done, truncated, info = env.step([2, 2, 2, 0])
+    assert not done and not truncated
+    assert info["steps"] == info["acquisitions"] == 2
+    np.testing.assert_array_equal(obs["history"][1, :3], [0, 0, 0])
+    _, reward, done, truncated, info = env.step([0, 4, 1, 1])
+    assert done and not truncated and info["outcome"] == "success"
+    assert reward == cfg.reward.correct_stop_reward
+    assert info["steps"] == info["acquisitions"] == 2
+
+
 def test_configuration(cfg, tmp_path):
+    assert cfg.memory["validity_flags"] is True
     small = replace(cfg, features=[{"name": "contrast"}, {"name": "upstream"}],
                     memory={"channels": ["first"]}, actions={"mode": "axis", "limit": 1})
     env = HistoryEnv(small)
     assert env.action_space.n == 7
     assert env.observation_space["history"].shape == (9, 3 + 2 * 4)
+    without_validity = HistoryEnv(replace(
+        small, memory={"channels": ["first"], "validity_flags": False}
+    ))
+    assert without_validity.observation_space["history"].shape == (9, 3 + 4)
     assert env.observer.extractor.names[-2:] == DEFAULT_POLAR_CONFIG.feature_names
     for groups in ([], [{"name": "bad"}], [{"name": "gradient"}] * 2):
         with pytest.raises(ValueError):
@@ -67,6 +95,8 @@ def test_configuration(cfg, tmp_path):
 
 def test_variant_selection():
     base = Experiment.load()
+    assert base.features == [{"name": "registry", "groups": ["U01"]}]
+    assert base.actions == {"mode": "axis", "limit": 2}
     axis = Experiment.load(variant="upstream_axis")
     assert axis.actions == {"mode": "axis", "limit": 2}
     assert axis.features == [{"name": "upstream"}]
@@ -76,6 +106,9 @@ def test_variant_selection():
     registry = Experiment.load(variant="registry_features")
     assert registry.actions == base.actions
     assert registry.features[0]["name"] == "registry"
+    joint = Experiment.load(variant="upstream_joint")
+    assert joint.actions == {"mode": "joint", "limit": 2}
+    assert joint.features == [{"name": "upstream"}]
     assert axis.split == base.split and axis.training == base.training
     relative = Experiment.load(variant="relative_only")
     assert relative.memory["channels"] == ["first", "previous"]
@@ -87,7 +120,13 @@ def test_variant_selection():
 
 
 def test_features_shapes_and_validity():
-    extractor = FeatureExtractor(Experiment.load().features)
+    extractor = FeatureExtractor([
+        {"name": "upstream"},
+        {"name": "gradient"},
+        {"name": "tensor"},
+        {"name": "polar", "edges": [0.02, 0.06, 0.12, 0.24, 0.45],
+         "sectors": 8, "window": True},
+    ])
     rng = np.random.default_rng(42)
     for shape in ((16, 16), (87, 180), (160, 160), (388, 388)):
         for high in (2, 256):
@@ -184,6 +223,34 @@ def test_causal_memory():
     assert m.records == ()
 
 
+def test_memory_without_validity_flags():
+    m = EpisodeMemory(
+        ("measurement",), set(), 3, channels=("absolute", "first", "previous"),
+        paired_names=("fit",), validity_flags=False,
+    )
+    m.append((0, 0, 0), FeatureRecord((0,), (True,)), FeatureRecord((12,), (False,)))
+    m.append((0, 1, 0), FeatureRecord((0,), (True,)), FeatureRecord((3,), (True,)))
+    m.append((0, 2, 0), FeatureRecord((5,), (False,)), FeatureRecord((9,), (False,)))
+    view = m.policy_view()
+
+    assert m.columns == (
+        "z", "x", "y",
+        "absolute.value.measurement", "first.value.measurement",
+        "previous.value.measurement", "paired.value.fit",
+    )
+    assert view["history"].shape == (3, 7)
+    np.testing.assert_allclose(
+        view["history"][0, 3:], [np.log(1e-8), 0, 0, 0]
+    )
+    np.testing.assert_allclose(view["history"][1, 3:6], [np.log(1e-8), 0, 0])
+    np.testing.assert_array_equal(view["history"][2, 3:], [0, 0, 0, 0])
+    assert view["history"][1, 6] == 3
+
+    for invalid in ("yes", 0, None):
+        with pytest.raises(ValueError, match="validity_flags"):
+            EpisodeMemory(("measurement",), set(), 1, validity_flags=invalid)
+
+
 def test_safe_history_and_clamping(cfg):
     env = HistoryEnv(cfg)
     check_env(env, skip_render_check=True)
@@ -262,7 +329,7 @@ def test_fully_clamped_move_still_costs_a_frame(cfg):
 
 @pytest.mark.real_data
 def test_history_real_open_boundary():
-    cfg = Experiment.load()
+    cfg = Experiment.load(variant="upstream_joint")
     if not (Path(cfg.dataset_root) / "volumes.csv").is_file():
         pytest.skip("Extract SEM-FASTGym V1.0 to exercise the real simulator")
     env = HistoryEnv(cfg)

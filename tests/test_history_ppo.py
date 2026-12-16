@@ -78,7 +78,7 @@ def test_attention_preserves_observations_under_permutation(experiment):
     env = HistoryEnv(experiment)
     env.reset(seed=0)
     env.step(12)
-    obs = env.step(88)[0]
+    obs = env.step(1)[0]
     encoder = ENCODERS["cross_attention"](env.observation_space, width=16)
     batch = {key: torch.tensor(v[None]) for key, v in obs.items()}
     expected = encoder(batch)
@@ -112,8 +112,33 @@ def test_matched_reference_and_metrics(experiment, tmp_path):
     assert json.loads((output / "summary.json").read_text()) == summary
 
 
+def test_past_attention_separates_current_and_padding(experiment):
+    env = HistoryEnv(experiment)
+    obs, _ = env.reset(seed=0)
+    encoder = ENCODERS["past_attention"](env.observation_space, width=16)
+    batch = {key: torch.tensor(value[None]) for key, value in obs.items()}
+    first = encoder(batch)
+    assert first.shape == (1, 16 + obs["history"].shape[1] + 1)
+    assert torch.count_nonzero(first[:, :16]) == 0
+    torch.testing.assert_close(first[:, 16:-1], batch["history"][:, 0])
+    batch["mask"][0, 1] = 1
+    batch["current"][0, :2] = torch.tensor([0, 1])
+    batch["history"][0, 1] = 0.5
+    batch["history"][0, 2:] = float("nan")
+    second = encoder(batch)
+    assert torch.isfinite(second).all()
+    # With one earlier row the sole attention weight is one for every query.
+    batch["history"][0, 1] = -1
+    third = encoder(batch)
+    torch.testing.assert_close(second[:, :16], third[:, :16])
+    torch.testing.assert_close(third[:, 16:-1], batch["history"][:, 1])
+    batch["history"][0, 0] = 0
+    assert not torch.allclose(third[:, :16], encoder(batch)[:, :16])
+
 @pytest.mark.parametrize(
-    "variant", [None, "attention", "spectral", "upstream_axis", "registry_features", "u01_axis"]
+    "variant",
+    [None, "attention", "spectral", "upstream_axis", "upstream_joint", "attention17",
+     "registry_features", "u01_axis"],
 )
 def test_ppo_smoke_reload_and_evaluation(experiment, tmp_path, variant):
     selected = Experiment.load(variant=variant)
@@ -127,15 +152,22 @@ def test_ppo_smoke_reload_and_evaluation(experiment, tmp_path, variant):
     assert row["status"] == "Completed" and row["run_id"] == model.sem_run_id
     assert (row["actual_timesteps"], row["actual_rollouts"], row["optimizer_updates"]) == (16, 2, 4)
     assert model.num_timesteps == 16
-    assert len(model.sem_schema["actions"]) == (13 if variant in ("upstream_axis", "u01_axis")
-                                                  else 125)
+    if variant == "attention17":
+        assert model.policy.action_net.out_features == 17
+        assert model.policy.action_dist.action_dims == [5, 5, 5, 2]
+        assert len(model.sem_schema["features"]) == 7
+        assert model.sem_schema["actions"]["heads"] == ["dz", "dx", "dy", "stop"]
+    else:
+        expected_actions = 13 if cfg.actions["mode"] == "axis" else 125
+        assert len(model.sem_schema["actions"]) == expected_actions
     assert "reward/base" in (output / "progress.csv").read_text()
     loaded_cfg, controller = load_controller(output / "model.zip")
     assert loaded_cfg == cfg
     assert load_controller(output / "checkpoints" / "ppo_8_steps.zip")[0] == cfg
     obs, _ = HistoryEnv(cfg).reset(seed=10)
     expected, _ = model.predict(obs, deterministic=True)
-    assert controller.policy.predict(obs) == controller.policy.actions.decode(expected.item())
+    action = expected if variant == "attention17" else expected.item()
+    assert controller.policy.predict(obs) == controller.policy.actions.decode(action)
     sim = SEMSimulator(cfg.dataset_root, max_steps=cfg.max_steps, open_world_margin=None)
     sim.reset(volume_id="vol_02", start=(1, 0, -1))
     first = controller(sim)

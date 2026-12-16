@@ -1,4 +1,4 @@
-"""Exact Experiments row 5 headers from SEM_FASTGym_Tracker_Instructions.md."""
+"""Exact headers from row 5 of the Experiments worksheet."""
 
 HEADERS = {
     "run_id": "Run ID",

@@ -6,7 +6,7 @@ from pathlib import Path
 import torch
 from stable_baselines3 import PPO
 
-from .actions import ActionTable
+from .actions import build_actions
 from .config import Experiment
 from .controllers import Controller, Policy
 from .encoders import ENCODERS
@@ -18,7 +18,7 @@ def schema(observer, actions):
         "features": list(observer.extractor.names),
         "signed": sorted(observer.extractor.signed),
         "columns": list(observer.memory.columns),
-        "actions": [asdict(a) for a in actions.table],
+        "actions": actions.schema(),
     }
 
 
@@ -54,10 +54,10 @@ def load_controller(path: Path, device="cpu") -> tuple[Experiment, Controller]:
         raise ValueError("Expected a sem_agent checkpoint with embedded config and feature schema")
     cfg = Experiment.from_dict(model.sem_config)
     torch.set_num_threads(cfg.training.threads)
-    actions = ActionTable(**cfg.actions)
+    actions = build_actions(**cfg.actions)
     controller = Controller(Policy(model, actions), cfg)
     if (model.sem_schema != schema(controller.observer, actions)
             or model.observation_space != controller.observer.memory.space
-            or model.action_space.n != len(actions.table)):
+            or model.action_space != actions.space):
         raise ValueError("Checkpoint schema or actions differ from the installed implementation")
     return cfg, controller
