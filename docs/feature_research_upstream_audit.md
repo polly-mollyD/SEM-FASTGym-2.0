@@ -1,3 +1,5 @@
+> **Layout note.** The paths `external/SEM-FASTGym` below are from the original zip delivery. In this repository the upstream package is `sem_fastgym/` at the root and the research code is `src/sem_research/`; install with `pip install -e .`, set `SEM_DATA=data/sem_fastgym_v1`, and run `pytest` from the root.
+
 # Upstream audit · 2026-12-15
 
 ## Source and environment

@@ -1,3 +1,5 @@
+# SMOKE DESIGN ONLY (4 train / 2 validation volumes, one seed, +Z probe, alpha 10). Its numbers decide nothing;
+# see docs/plan_image_metrics.md, section 2 (splits) for the real protocol.
 seed: 0
 fold: 0
 n_train_volumes: 4
