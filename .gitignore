@@ -29,3 +29,7 @@ env/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Feature research (added from features-research)
+external/
+download.log
