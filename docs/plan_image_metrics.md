@@ -1,6 +1,8 @@
-# Image-metrics plan (v6): what we implement, how we measure it, how we decide
+# Image-metrics plan (v7): what we implement, how we measure it, how we decide
 
-Status: proposal for team discussion. Updated 2026-12-16 against `main` at `e9d7557`.
+Status: proposal for team discussion. Updated 2026-12-16 after an adversarial review of v6 (ten attack
+reports, paired closed-loop tests). Findings are measured on the 40 recorded volumes; numbers are the
+reviewers' own computations unless a script is named.
 Related issues: #3 (feature audit), #4 (anisotropy linearity), #5 (custom reward), #6 (border
 crossing). Backlog form (stories, points, sprints): see the agile drafts shared with the team.
 
@@ -16,48 +18,59 @@ review; the feature-track spec (`AGENTS.md`, hypotheses H1-H12); the delivered r
 |---|---|---|
 | Controller pipeline: full-history memory (absolute / first / previous channels, position columns, validity flags), masked MLP and cross-attention encoders, joint +-2 actions, upstream oracle reward, ONNX and `hill_climb` baselines, matched-start evaluation | on `main` | `sem_agent/` |
 | Feature groups: `upstream`, `gradient`, `tensor`, `polar` (radial x 8 sectors, cycles/pixel), `contrast`; paired `SpectralFit` (= `cov_ratio`) with analytic blur tests | on `main` | `sem_agent/features.py`, `spectral.py` |
-| Research package: 66 of 101 candidate scalars (families U, T, F), registry, masks, cache, 50 tests; feature bank of all 25,346 frames (1,672,836 values, SQLite + CSV); 54,252 two-dimensional sections; fold-0 sensitivity table; atlas | delivered as a zip, not in the repo | `image-metrics/` |
-| Missing everywhere: 35 of 101 candidates (E edge family 26, R reliability 5, F07/F08 covariance 4), held-out feature ranking, estimator with uncertainty, probe schedules beyond +Z, leave-session-out evaluation | - | - |
+| Research package: 66 of 101 candidate scalars (families U, T, F), registry, masks, cache; feature bank of all 25,346 frames (SQLite + CSV, built with the research band edges, so only the F group needs recomputing); fold-0 sensitivity table; atlas. Whole suite: 92 tests pass (6 need the dataset) | merged into this branch | `src/sem_research/` |
+| Missing everywhere: 35 of 101 candidates (E edge family 26, R reliability 5, F07/F08 covariance 4), held-out feature ranking, estimator with uncertainty, probe schedules beyond +Z, merged-group and leave-one-setting-out evaluation | - | - |
 
 Stages of the feature-track plan: **Stage 1** physical behaviour (maps, sensitivity) is mostly done;
 **Stage 2** individual usefulness of each feature is next; **Stage 3** combinations; **Stage 4**
 selection and test of a compact and an extended set in the simulator. This plan follows that order.
 
-### Evidence in hand (descriptive; fold-0 training volumes unless stated)
-- **U01 `steer_lmin_s2` locates the expert point but is ambiguous.** Unique global maximum at the
-  expert point in 31 of 32 volumes; over Z with correct X, Y the maximum is at the expert focus in 32/32
-  sweeps, but over all X, Y positions in only 58.2% of Z sweeps (sequential per-axis tuning can fail).
-  On vol_03 (19 images, about 5.5% of its 343 positions) it is symmetric: X = -3 and +3 give 25.8% and
-  25.9% of the expert value, and about 26% is produced by five different positions, so one value
-  cannot say which axis is wrong or which way to turn.
-- **Direction lives in interactions, not main effects.** Variance shares (medians over 32 volumes):
-  qx Z x X 60.5% vs X main 1.0%; qy Z x Y 60.0%; cos2 Z x X 70.8%; sin2 Z x Y 68.3%; U01 Z 31.1, X 11.8,
-  Y 11.2; centroid Z 47.1 but a unique peak at Z = 0 on only 1 of 32 central sweeps.
-- **Sign flip:** moving from Z = -1 to Z = +1 reverses the direction in which qx responds to X (and qy
-  to Y) in 32/32 volumes, rechecked on 256 raw PNGs. Whether the physical stigmator direction can be read
-  from this with one probe is a hypothesis, not yet measured.
-- **Why a probe helps (U01, +1 Z move):** start Z = -2: 35.6% -> 62.2% (+74.5%); start Z = +2: 34.2% ->
-  20.1% (-41.2%). Equal first-frame sharpness, opposite responses; the relative change needs no
-  expert reference image.
-- **Laplacian variance is not a sharpness metric:** on vol_03 it peaks at the blurriest image (Z = -3,
-  118.4%). Probable cause (untested): high-frequency noise. It stays in the audit because a poor quality
-  metric can still be a good position indicator.
-- **Smoke test (6 volumes, 110 training rows, 54 validation starts, +Z probe only, one seed):**
-  total L1: training mean 4.59, single 11.50, pair 5.87. **[chat]** Direction accuracy on axes that
-  needed a change: Z 53.5% -> 79.1%, X 40.0% -> 55.6%, Y 56.5% -> 37.0% (one vs two images); applying
-  the rounded prediction moved closer in 13/14, away in 32/31 of 54, exact 0/0, and left the mean distance
-  at 5.80 steps against 4.56 for no action. Synthetic data: pair exact on 52/54; real: 0/54. Reading: a
-  +Z probe carries real information about focus direction (Z 79.1%, n small); stigmator direction is
-  still poor; **do not use this model for control**. Train and validation volumes differ in magnification
-  and DAC step (20/60/60 vs 40/60/60), so no ranking or kill decision comes from it.
+### Evidence in hand (adversarial review, all 40 volumes unless stated)
+Wording matters: the claims below replace the fold-0 statements of v6, several of which did not survive.
+- **U01 `steer_lmin_s2` is a good local peak, not a global one.** Its maximum is at the expert point in 39 of
+  40 volumes and in all 40 central Z sweeps. It is the maximum of its 3x3x3 neighbourhood in 97.5% of volumes
+  [92.5, 100]. The Z-sweep hit rate at off-centre stigmator offsets depends on the lattice (grid 7/9/11: 79/55/
+  43%) and falls with the offset because the best focus shifts by about one step (focus-stigmation coupling).
+  The v6 statements "58.2%" as a single number and "26% at five positions" are retired.
+- **Direction is in changes, not in a single frame.** One frame gives no sign of Z (49.7% [46.5, 53.1],
+  shuffled 50.5%) and about 55% for X and Y. A known previous move lifts X/Y to 75-77%; a +Z probe gives
+  Z/X/Y 89.9 / 78.3 / 82.0% (leave-session-out, gradient boosting, coverage 88.5%). The qx/qy interaction shares
+  (60-70%) are real but are a by-product of symmetry, not evidence of direction.
+- **Sign flip:** the response of qx to X reverses between Z = -1 and Z = +1 in 40/40 volumes at the centre
+  (about 89% of cells off-centre), with one sign convention across sessions. The mapping of Qx/Qy to the
+  physical stigmators is a reflected linear map that rotates per session (angle matches the beam-fit phi, median
+  difference 1.2 degrees) and is only usable with per-session calibration.
+- **Probe response of U01:** a +1 Z move increases U01 in 40/40 volumes when Z is below the optimum; the
+  magnitude varies from +5% to +293%.
+- **Laplacian variance** (T02) peaks at the expert Z in 70% of sweeps (extreme blur: 25%); smoothed and
+  noise-subtracted versions reach 88-95%. v6's "not a sharpness metric" (from one volume) is retired.
+- **Noise group:** useful only relative to a probe (sign AUC 0.938 -> 0.957, +0.020 [+0.005, +0.036]; |dZ| R^2
+  +0.075 [+0.025, +0.138]); absolute noise features do not transfer across sessions.
+- **`SpectralFit` (`cov_ratio`):** the algebra and sign convention are correct on synthetic and strongly
+  blurred real frames, but on 4,800 real adjacent pairs the trace points toward focus only 28-37% of the time
+  and the astigmatic part is at chance. It is not a usable direction feature; do not invest further.
+- **Smoke test:** its failure came from Ridge alpha 10, four same-session training volumes and domain shift,
+  not from the features. Refit on all 40 volumes, pair features cut L1 by 1.2-2.3 against the zero baseline
+  (leave-session-out, a stricter-than-official split, about 35-40% below zero); single-frame features add nothing; shuffled controls add nothing.
+  The first-draft figure "hill-climb 11.5%" does not reproduce and is retired.
+- **Closed-loop baselines (all 40 volumes, 64 starts each, open-world margin 2, budget 50):** repo `hill_climb`
+  (variance metric) 41.1% exact [33.7, 48.9]; the same search with metric U01 63%; **U01 coarse-to-fine (step 2
+  then 1) 82-83% exact, final distance about 0.4-0.5, about 40 acquisitions: the bar to beat.** A one-probe
+  direction controller (about 12.5 acquisitions) reaches distance 2.87 (6.7% exact): it beats doing nothing
+  (-3.24 [-3.82, -2.63]) and ties `hill_climb`, but is worse than U01 ascent. Hybrids (probe steps then ascent)
+  are cheaper (25-30 acquisitions) and better at 20 acquisitions, but at 50 acquisitions are worse than
+  coarse-to-fine (+0.55 [+0.33, +0.79] distance), degrade under added noise, and are clearly worse on the session
+  of volumes 25-31. Previous-move-as-probe controllers do not beat coarse-to-fine at 20 or 50 acquisitions.
 
 ## 2. Conventions (single source of truth; settle in sprint 1)
 
 - **Band edges follow `main`:** 0.02, 0.06, 0.12, 0.24, 0.45 cycles/pixel, 8 axial sectors modulo pi,
   angle 0 along increasing image columns, positive toward increasing rows (`Polar` in
-  `sem_agent/features.py`). The research package default (0.025, 0.06, 0.12, 0.22, 0.38) is aligned to
-  this; only the Fourier group needs recomputing, the T group and U values are unaffected. Every table
-  states the edges it used.
+  `sem_agent/features.py`). The research package default now uses the same edges (changed in `sem_research`
+  and `configs/features.yaml`); the feature bank was built with the old edges (0.025, 0.06, 0.12, 0.22,
+  0.38), so the F group must be recomputed; the T group and U values are unaffected. Research sector bins are
+  edge-aligned while `main`'s are centred (half-sector offset), and the research code subtracts a noise floor;
+  the parity test (section 5) pins both. Every table states the edges it used.
 - **Package layout:** the research package defines `sem_agent.features` as a package while `main` has
   `sem_agent/features.py`. One path, one adapter; existing column meanings never change silently (bump the
   schema version in `ppo.py` if one does).
@@ -69,13 +82,17 @@ selection and test of a compact and an extended set in the simulator. This plan 
   stigmator 8-180, magnification 3,500x-40,000x, blank for vol_01-07); results are shown in lattice steps
   and, offline only, in normalised units (story: offset target unit). The policy never reads DAC or
   magnification.
-- **Splits:** official track = the 5 volume folds (`configs/folds_cv5.json`), budgets 25 and 50,
-  `open_world_margin` 2 and `null`. Transfer proxy = **leave-session-out** over 7 acquisition-date
-  sessions (vol 1-7, 8-13, 14-15, 16-17, 18-24, 25-31, 32-40), always labelled a proxy: the archive says
-  10 samples but has no sample-to-volume table, so only transfer to new volumes is testable, not to new
-  materials. Sessions of two volumes give noisy folds; report per session. **Held-out volumes stay closed
-  until feature selection is frozen**; feature selection uses inner validation grouped by volume/session.
-- **Seeds:** 0, 1, 2 where practical; paired differences on identical starts; bootstrap over volumes.
+- **Splits:** primary = the official 5 folds (`configs/folds_cv5.json`) with per-volume paired means and a
+  volume bootstrap (B = 2000, 95% intervals). Secondary = five merged groups (vol 1-13, 14-17, 18-24, 25-31,
+  32-40; the 7-session and 2-volume folds are too small). Robustness = leave-one-setting-out, grouped by grid,
+  Z step and magnification. There is no specimen identifier anywhere in the archive and image clustering cannot
+  recover one, so session is **not** a specimen proxy; say "held-out volumes, same instrument, settings partly
+  shared with training". Measured optimism of the official folds: direction accuracy 0.904 official vs 0.872
+  merged groups (drop 0.032 [0.013, 0.053]) vs 0.891 leave-one-setting-out. **Held-out volumes stay closed until
+  feature selection is frozen** (section 6); selection uses nested cross-fitting (outer = merged group, inner =
+  volume-grouped).
+- **Seeds:** 0, 1, 2; closed-loop runs use at least 32 (preferably 64) starts per volume; paired differences
+  on identical starts; bootstrap over volumes (and seeds).
 - **Data hygiene:** the bank is rebuilt by script or fetched with a recorded hash, not committed; its
   frame index holds private coordinates and is never a model input.
 
@@ -126,16 +143,33 @@ first.
 
 ## 4. Experiments (each yields a row of the decision table)
 
-The deliverable is **one table with a decision per feature**: usefulness for Z, X, Y; stability across
-volumes and sessions; decision in {KEEP, OPTIONAL, REDUNDANT, UNRELIABLE, DROP, INCONCLUSIVE}. Decision
-rules (proposal, fixed before the held-out volumes are opened): KEEP needs a positive lower interval bound
-on usefulness in the pooled held-out sessions and in most sessions; UNRELIABLE if usefulness changes sign
-across sessions; REDUNDANT if dropping it changes nothing and a correlated feature carries it; INCONCLUSIVE
-when intervals include zero.
+The deliverable is **one table with a decision per feature**: usefulness for Z, X, Y; stability across volumes
+and merged groups; decision in {KEEP, OPTIONAL, REDUNDANT, UNRELIABLE, DROP, INCONCLUSIVE}. Rules below were
+agreed by the team on 2026-12-16 and are **frozen before the 66-feature comparison**; they are applied on
+validation data, and independent evaluation is reserved for the selected finalists. Intervals are adjusted for
+the number of feature comparisons (state the method).
+
+| Decision | Rule |
+|---|---|
+| KEEP | pooled gain lower 95% bound >= +3 pp, positive in at least 4 of 5 merged groups, and the remaining group investigated; any group with substantial degradation blocks unconditional selection |
+| OPTIONAL | lower bound positive but below +3 pp, or a measurable gain in acquisition efficiency or robustness |
+| BEATS U01 | paired per-volume L1 gain >= 10% with lower bound > 0 and sign accuracy up >= 5 pp; baseline = U01 plus the same probe |
+| REDUNDANT | < 1% change on drop-column and Spearman >= 0.9 with a kept feature |
+| DROP | consistently negligible or negative contribution with sufficiently narrow intervals |
+| INCONCLUSIVE | interval wider than 10 pp (accuracy metrics) |
+| UNRELIABLE | gain changes sign across merged groups |
+
+Challenging the closed-loop bar (**U01 coarse-to-fine**) has two independent routes:
+- *Accuracy:* >= 10% paired reduction in mean L1 distance with the 95% interval excluding zero, at 20 and at 50
+  acquisitions, and no meaningful loss of exact STOP success.
+- *Efficiency:* >= 20% fewer acquisitions with statistically demonstrated non-inferiority in exact STOP success
+  (margin 3 pp, paired intervals). The current hybrid (80% at about 25 acquisitions vs 82% at 40) needs a
+  paired interval before it counts.
+Closed-loop runs use at least 32 starts per volume, three seeds, and report the merged groups.
 
 **E-A. Individual usefulness (Stage 2.1).** Each of the 66 features alone, three representations
 (absolute on image 1; relative change after a known move; combined), Ridge and Extra Trees, per-axis error
-and direction, leave-session-out and official folds. Training on thousands of positions and up to 32
+and direction, official folds, merged groups and leave-one-setting-out. Training on thousands of positions and up to 32
 volumes, not 110 rows from 4 volumes.
 **E-B. Probe value (Stage 2.2).** Compare initial only, +Z, -Z, both Z, then probes along the
 stigmators; photo-count ladder 1 (initial), 2 (+ one probe), 3 (+Z and -Z), 4 (+Z, +X, +Y), 7 (+-Z, +-X,
@@ -148,19 +182,20 @@ reliability add-on outside the Shapley game.
 classifier per axis for direction, regression for magnitude on correct-direction cases, a STOP
 classifier) instead of one three-axis regression doing everything; compare against the joint model.
 **E-F. Joint deviations:** Z scans at fixed non-zero (X, Y), e.g. (+1,0), (+2,0), (+3,0), (+2,+2),
-(-2,+2); report shifted or multiple maxima (U01 over all X, Y finds the expert focus in only 58.2% of passes).
+(-2,+2); report shifted or multiple maxima (the hit rate depends on the lattice and the offset; see Evidence).
 **E-G. Step-size and magnification effect:** per-volume DAC step vs feature sensitivity per lattice step;
 re-run E-A in lattice and normalised units; training-only extrapolation check of volumes outside the
 training range (e.g. vol_10).
 **E-H. Axis mapping check:** do Qx/Qy follow the physical X/Y stigmators across sessions (rotation or
 swap), by regression of the tensor vector on (sx, sy) per volume (issue #4).
-**E-I. Why Laplacian variance misbehaves:** correlate with the noise estimate; test the high-frequency-noise hypothesis.
-**E-J. Per-volume reporting everywhere:** the +Z probe cut L1 from 18.06 to 5.18 on one volume and raised it
-from 4.94 to 6.57 on another **[chat]**; averages hide this.
+**E-I. Laplacian variance and noise:** the smoothed / noise-subtracted versions peak at the expert more often (88-95% vs 70%); test the probe-relative noise features on all five folds.
+**E-K. One-probe estimator with uncertainty:** quantile regression (0.1/0.5/0.9) or grouped bootstrap per axis; the 80% interval must cover 70-90%; nested cross-fitting; evaluate on official folds, merged groups and leave-one-setting-out; direction only until a closed-loop test shows control gain (issues on the estimator).
+**E-L. Applied action as observation:** add the applied (dz, dx, dy) and probe identity to the observation (touches `sem_agent`, needs the trainer's agreement) and test whether a masked MLP then recovers direction.
+**E-J. Per-volume reporting everywhere:** averages hide volume-level reversals (for example probe controllers are worse on volumes 25-31).
 
 Then **Stage 4:** build a compact and an extended feature set; test both in the simulator
 (`evaluate_controller`, matched starts, budgets 25 and 50, both margins) against the repo's `hill_climb`
-and the ONNX agent, with exact STOP success at matched budget as the primary outcome and the success-versus-frames
+the ONNX agent and **U01 coarse-to-fine**, with exact STOP success at matched budget as the primary outcome and the success-versus-frames
 curve, inference latency and dimensionality reported separately.
 
 ## 5. Tests (written before the experiments they protect)
@@ -168,19 +203,25 @@ curve, inference latency and dimensionality reported separately.
   noise (the existing `SpectralFit` test is the template); 90-degree rotation rotates every axial 2-vector
   by 180 degrees, mirroring flips the sin component; brightness and contrast invariance where claimed;
   fixed length at two image sizes; flat, clipped and empty-band images give masks, not NaN.
-- Parity: research U01/U02 equal `main`'s `upstream` columns on 50 random frames; band edges identical in both configs (test fails on divergence).
+- Parity (issue #13): research U01/U02 equal `main`'s `upstream` columns on 50 random frames (they agree to float32 noise today); T-group columns agree within 1%; band edges identical in both configs and the sector convention (edge-aligned vs centred) and noise-floor mask pinned or documented; the test fails on divergence. No such test exists yet.
 - Leakage: no model-input column equals `frame_id`, iz/ix/iy, dZ/dSx/dSy, DAC or magnification; split
   disjointness; seeded replay; Shapley additivity; anchor arithmetic.
 - Real data (marked `real_data`, skipped without data and never counted as a pass): `SpectralFit` validity
   fraction and condition number on real adjacent frames, with drift (phase-correlation shift).
 
 ## 6. Decision and kill criteria
-- If the covariance estimate (`cov_ratio`) does not beat U01 on leave-session-out R^2 and sign accuracy,
-  stop investing in it and keep the oriented-energy features.
-- If a one-probe estimator does not beat the repo's `hill_climb` on fold 0, do not start a long PPO run.
-- If leave-session-out results are far below official-fold results, report both and favour session-invariant features.
-- No feature is dropped on individual ranking alone: two weak features can work together (blur size plus
-  blur direction), hence E-C and E-D before Stage 4.
+- **Kill 1 (restated):** a probe-difference feature or the covariance estimate must beat **U01 plus the same
+  probe** (not U01 alone, which has no direction information in one frame) on direction accuracy and L1; if it
+  does not, keep the oriented-energy / tensor features and stop investing in it. `cov_ratio` has already failed
+  the real-pair check (Evidence) and is closed unless the fixed-band log-amplitude variant (addendum) passes.
+- **Kill 2:** compute official folds, merged groups and leave-one-setting-out for every claim; if the merged
+  or leave-one-setting-out results are far below official, report both and favour setting-invariant features.
+- **Kill 3 (restated):** a one-probe estimator or hybrid is not taken into PPO unless it beats the reconciled
+  closed-loop bar, U01 coarse-to-fine, by the accuracy or efficiency rule in section 4. `hill_climb` is a
+  weak reference (41% exact), not the bar.
+- **Freeze step:** the selected feature set, thresholds, estimator settings and seeds are written down and
+  committed before the held-out volumes are opened for Stage 4.
+- No feature is dropped on individual ranking alone: two weak features can work together, hence E-C and E-D.
 - Smoke-test numbers count toward no criterion.
 
 ## 7. Out of scope for now
@@ -196,3 +237,7 @@ awaiting the author's intent. Border behaviour (#6): awaiting the organisers' ev
 3. What exactly should #5 change in the reward? What does #6 need beyond the margin?
 4. Does `onnx_all40` count as an in-domain reference only? (Yes, trained on all 40 volumes; compare held-out numbers only with fold-specific models.)
 5. Who owns which story in sprint 1?
+6. Does the organisers' data include a sample-to-volume map? Without it nothing can be claimed about unseen materials.
+7. May the observation carry the applied move (dz, dx, dy) and a probe id (E-L)? It touches `sem_agent`.
+8. Session of volumes 25-31: learned controllers are clearly worse than U01 coarse-to-fine there. Is anything different about that session (hardware, magnification, specimen)?
+9. Issue #5 asks for a configurable reward; issue #6 proposes blocking border crossings with a message and a training penalty. Both are compatible with the plan as long as the upstream reward is reproduced first and the evaluation rule for borders is confirmed.
