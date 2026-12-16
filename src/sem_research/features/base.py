@@ -18,7 +18,7 @@ class FeatureConfig:
     groups: tuple[str, ...] = ("T01", "T02", "T03", "T04", "T05", "T06", "T07",
                               "F01", "F02", "F03", "F04", "F05", "F06")
     scaling: Literal["fixed", "robust"] = "fixed"
-    bands: tuple[float, ...] = (0.025, 0.06, 0.12, 0.22, 0.38)
+    bands: tuple[float, ...] = (0.02, 0.06, 0.12, 0.24, 0.45)
     noise_multiplier: float = 3.0
     epsilon: float = 1e-12
 
