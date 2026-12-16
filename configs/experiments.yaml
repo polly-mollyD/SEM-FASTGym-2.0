@@ -1,0 +1,10 @@
+seed: 0
+fold: 0
+n_train_volumes: 4
+n_validation_volumes: 2
+starts_per_volume: 32
+alpha: 10.0
+probe: [1, 0, 0]
+controller_budgets: [5, 25]
+controller_starts_per_volume: 4
+margin: 2
