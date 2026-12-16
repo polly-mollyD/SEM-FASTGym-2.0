@@ -68,17 +68,6 @@
       "actions": {"mode": "axis", "limit": 2},
       "training": {"head": [64, 64, 32]}
     },
-    "plain47": {
-      "features": [{"name": "upstream"}],
-      "memory": {"channels": ["absolute"]},
-      "encoder": {
-        "name": "plain47",
-        "mean": [3.8135947860918633, 16.52465363638723],
-        "std": [1.0099089739432956, 0.5469574739807955]
-      },
-      "actions": {"mode": "axis", "limit": 2},
-      "training": {"head": [64, 64, 32]}
-    },
     "upstream_axis": {
       "features": [{"name": "upstream"}],
       "actions": {"mode": "axis", "limit": 2}
