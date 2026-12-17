@@ -124,7 +124,12 @@ def evaluate_split(agent, cfg, dest, identity, names, paper_onnx=None):
             raise ValueError(f"Scenario manifest mismatch in {path}")
         if not math.isclose(mean(e["steps"] for e in episodes), summary["mean_steps"], abs_tol=1e-6):
             raise ValueError(f"Inconsistent benchmark mean_steps in {path}")
-        return {name: counts[name] if name in counts else summary[name] for name in METRICS}
+        successes = Counter(e["volume_id"] for e in episodes if e["outcome"] == "success")
+        rates = {volume: successes[volume] / total for volume, total in expected.items()}
+        for volume, rate in rates.items():
+            if not math.isclose(rate, summary["per_volume"][volume]["exact_success"], abs_tol=1e-6):
+                raise ValueError(f"Inconsistent success rate for {volume} in {path}")
+        return {name: counts[name] if name in counts else summary[name] for name in METRICS}, rates
 
     if dest.is_dir():
         if read_json(dest / "checkpoint.json") != identity:
@@ -134,7 +139,7 @@ def evaluate_split(agent, cfg, dest, identity, names, paper_onnx=None):
     dest.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=dest.parent) as temporary:
         work = Path(temporary) / "evaluation"
-        evaluate(cfg, work, agent, paper_onnx=paper_onnx)
+        evaluate(cfg, work, agent, paper_onnx=paper_onnx, volume_report=False)
         result = {name: metrics(work, name) for name in names}
         (work / "checkpoint.json").write_text(json.dumps(identity, indent=2), encoding="utf-8")
         work.rename(dest)
@@ -152,6 +157,8 @@ def parse_onnx_checkpoint(value):
 
 
 def main():
+    from sem_agent.controllers import BASELINES
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run-dir", type=Path, required=True, help="Output directory; PPO mode reads its checkpoints/")
     parser.add_argument("--max-timestep", type=int, required=True, help="Inclusive upper bound")
@@ -162,6 +169,8 @@ def main():
     parser.add_argument("--config", type=Path, help="Override evaluation settings of PPO, or configure the ONNX benchmark")
     parser.add_argument("--reserve", action=argparse.BooleanOptionalAction, default=None)
     parser.add_argument("--split", choices=SPLITS, action="append", help="Repeat for both splits (default: both)")
+    parser.add_argument("--reference-baseline", choices=BASELINES,
+                        help="Measure one baseline on the matched validation starts and plot its success rate")
     args = parser.parse_args()
     if args.max_timestep < 0 or args.interval < 1 or args.starts_per_volume < 1:
         parser.error("Use a nonnegative maximum and positive interval and starts per volume")
@@ -179,6 +188,7 @@ def main():
     import cv2
     from sem_agent.config import Experiment
     from sem_agent.evaluate import onnx_identity, paper_config
+    from sem_agent.reporting import write_checkpoint_report
     from sem_agent.tracker import git_revision
 
     cv2.setNumThreads(1)
@@ -189,6 +199,8 @@ def main():
     models = bundles or {step: path for step in steps
                          if (path := run_dir / "checkpoints" / f"ppo_{step}_steps.zip").is_file()}
     splits = tuple(dict.fromkeys(args.split or SPLITS))
+    if args.reference_baseline and "val" not in splits:
+        parser.error("--reference-baseline requires the validation split")
     supplied = (paper_config(config_path) if bundles else Experiment.load(config_path) if config_path else None)
     base_name = "paper_onnx" if bundles else "ppo"
     unreadable = set()
@@ -196,6 +208,8 @@ def main():
     cached_cfg = None
     extractor = None
     scenario_manifests = {}
+    volume_rates = {}
+    reference = None
     for step, model_path in models.items():
         if bundles:
             cfg, agent, identity = supplied, None, onnx_identity(model_path)
@@ -240,8 +254,24 @@ def main():
             scenarios = read_json(dest / "scenarios.json")
             if scenario_manifests.setdefault(split, scenarios) != scenarios:
                 raise ValueError(f"Scenarios changed at checkpoint {step} for {split}")
-            for name, metrics in result.items():
+            for name, (metrics, rates) in result.items():
                 rows[step, split, name] = metrics
+                if split == "val":
+                    volume_rates[step, name] = rates
+            if split == "val" and args.reference_baseline and reference is None:
+                baseline = args.reference_baseline
+                baseline_cfg = replace(split_cfg, evaluation=replace(settings, baselines=[baseline], reserve=False))
+                baseline_protocol = {
+                    **{key: protocol[key] for key in ("revision", "volumes_sha256", "max_steps",
+                                                     "open_world_margin", "volumes")},
+                    "settings": vars(baseline_cfg.evaluation),
+                }
+                key = hashlib.sha256(json.dumps(baseline_protocol, sort_keys=True).encode()).hexdigest()[:16]
+                baseline_dest = run_dir / "checkpoint_evaluation_details" / f"reference_{key}"
+                baseline_result = evaluate_split(None, baseline_cfg, baseline_dest, baseline_protocol, (baseline,))
+                if read_json(baseline_dest / "scenarios.json") != scenarios:
+                    raise ValueError(f"Reference baseline {baseline} used different validation starts")
+                reference = baseline, baseline_result[baseline][0]["exact_success"]
         write_report(run_dir, report_rows(rows, steps, splits, names, models, unreadable), args.starts_per_volume)
 
     evaluation_cfg = supplied or cached_cfg
@@ -249,6 +279,8 @@ def main():
     names = (base_name, f"{base_name}_reserve") if reserve else (base_name,)
     report = report_rows(rows, steps, splits, names, models, unreadable)
     write_report(run_dir, report, args.starts_per_volume)
+    write_checkpoint_report(run_dir / "checkpoint_success_by_volume.png", report, volume_rates,
+                            evaluation_cfg.max_steps if evaluation_cfg else None, reference)
     evaluated_steps = {step for step, _, _ in rows}
     print(f"Checkpoints evaluated: {len(evaluated_steps)} of {len(steps)}; "
           f"missing: {len(steps) - len(models)}; unreadable: {len(unreadable)}.")

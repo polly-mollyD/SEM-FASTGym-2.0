@@ -67,7 +67,7 @@ def benchmark(controller, cfg: Experiment, output: Path, name: str):
     return result, episodes
 
 
-def evaluate(cfg: Experiment, output: Path, agent=None, *, paper_onnx=None):
+def evaluate(cfg: Experiment, output: Path, agent=None, *, paper_onnx=None, volume_report=True):
     """Use fresh simulators and the identical ordered upstream sampler for each controller."""
     settings = cfg.evaluation
     cfg.volumes(settings.split)
@@ -121,6 +121,10 @@ def evaluate(cfg: Experiment, output: Path, agent=None, *, paper_onnx=None):
         writer.writeheader()
         for name, metrics in summary.items():
             writer.writerow({"controller": name, **metrics})
+    if volume_report:
+        from .reporting import write_volume_report
+
+        write_volume_report(output / "success_by_volume.png", summary, settings.split, cfg.max_steps)
     return summary
 
 
