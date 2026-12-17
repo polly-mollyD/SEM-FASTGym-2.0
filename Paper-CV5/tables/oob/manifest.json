@@ -1,0 +1,28 @@
+{
+  "dataset_path": "C:\\MyData\\Programming\\Python\\PycharmProjects\\SEM-FASTGym-2.0_My\\data\\sem_fastgym_v1",
+  "margin": 3,
+  "grids": [
+    "vol_01",
+    "vol_02",
+    "vol_05",
+    "vol_09"
+  ],
+  "polar": {
+    "band_edges": [
+      6,
+      13,
+      29,
+      63
+    ],
+    "n_slices": 4,
+    "use_power": false,
+    "window": true,
+    "share_normalize": false,
+    "include_total": true,
+    "median_ksize": 7,
+    "log_polar": false,
+    "total_only": true,
+    "lmin_first": true
+  },
+  "renderer": "sem_fastgym.oob_synth.GridSynth"
+}
