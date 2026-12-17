@@ -111,7 +111,10 @@ def test_variant_selection():
     assert joint.features == [{"name": "upstream"}]
     assert axis.split == base.split and axis.training == base.training
     relative = Experiment.load(variant="relative_only")
-    assert relative.memory["channels"] == ["first", "previous"]
+    assert relative.memory["channels"] == ["absolute", "first", "previous"]
+    assert relative.features[0]["groups"] == [{
+        "name": "U01", "channels": ["first", "previous"]
+    }]
     assert relative.memory["epsilon"] == base.memory["epsilon"]
     assert Experiment.load(variant="spectral").spectral_fit is not None
     assert Experiment.load(variant="attention").encoder["name"] == "cross_attention"
@@ -249,6 +252,61 @@ def test_memory_without_validity_flags():
     for invalid in ("yes", 0, None):
         with pytest.raises(ValueError, match="validity_flags"):
             EpisodeMemory(("measurement",), set(), 1, validity_flags=invalid)
+
+
+def test_memory_channels_by_feature_group():
+    memory = EpisodeMemory(
+        ("u01", "u02", "t06"), {"t06"}, 3,
+        feature_groups=("U01", "U02", "T06"),
+        channels_by_group={
+            "U01": ["absolute"],
+            "U02": ["first"],
+            "T06": ["previous"],
+        },
+        floors={"u01": 1.0, "u02": 1.0},
+    )
+    memory.append((0, 0, 0), FeatureRecord((1, 2, -0.5), (True, True, True)))
+    memory.append((0, 1, 0), FeatureRecord((4, 8, 0.5), (True, True, True)))
+
+    assert memory.columns == (
+        "z", "x", "y",
+        "absolute.value.u01", "absolute.valid.u01",
+        "first.value.u02", "first.valid.u02",
+        "previous.value.t06", "previous.valid.t06",
+    )
+    assert memory.group_channels == {
+        "U01": ("absolute",), "U02": ("first",), "T06": ("previous",)
+    }
+    history = memory.policy_view()["history"]
+    np.testing.assert_allclose(history[0, 3:], [np.log(2), 1, 0, 1, 0, 0])
+    np.testing.assert_allclose(history[1, 3:], [np.log(5), 1, np.log(3), 1, 1, 1])
+
+    with pytest.raises(ValueError, match="Unknown feature groups"):
+        EpisodeMemory(("value",), set(), 1, feature_groups=("U01",),
+                      channels_by_group={"U02": ["absolute"]})
+    with pytest.raises(ValueError, match="Invalid memory channels"):
+        EpisodeMemory(("value",), set(), 1, feature_groups=("U01",),
+                      channels_by_group={"U01": ["unknown"]})
+
+
+def test_registry_feature_channel_selection(cfg):
+    env = HistoryEnv(replace(
+        cfg,
+        features=[{
+            "name": "registry",
+            "groups": [
+                {"name": "U01", "channels": ["absolute"]},
+                {"name": "U02", "channels": ["first", "previous"]},
+            ],
+        }],
+    ))
+    assert env.observer.extractor.feature_groups == ["U01", "U02"]
+    assert env.observer.memory.columns == (
+        "z", "x", "y",
+        "absolute.value.steer_lmin_s2", "absolute.valid.steer_lmin_s2",
+        "first.value.polar_total", "first.valid.polar_total",
+        "previous.value.polar_total", "previous.valid.polar_total",
+    )
 
 
 def test_safe_history_and_clamping(cfg):

@@ -7,6 +7,12 @@ from pathlib import Path
 from sem_fastgym.rewards import OracleRewardConfig
 
 DEFAULT_CONFIG = Path("configs/full_history.json")
+DEFAULT_MEMORY = {
+    "channels": ["absolute", "first", "previous"],
+    "validity_flags": True,
+    "epsilon": 1e-8,
+    "floors": {},
+}
 
 
 def write_json(path: Path, data):
@@ -81,6 +87,10 @@ class Experiment:
     def from_dict(cls, data: dict, variant: str | None = None):
         params = dict(data)
         variants = params.pop("variants", {})
+        memory = params.get("memory", {})
+        if not isinstance(memory, dict):
+            raise ValueError("memory configuration must be an object")
+        params["memory"] = {**DEFAULT_MEMORY, **memory}
         if variant == "plain47" and variant not in variants and "baseline_config" in variants:
             variant = "baseline_config"
         if variant is not None:

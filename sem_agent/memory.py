@@ -21,17 +21,53 @@ class EpisodeMemory:
 
     def __init__(self, names, signed, max_steps: int, *, paired_names=(),
                  channels=("absolute", "first", "previous"), epsilon=1e-8, floors=None,
-                 validity_flags=True):
+                 validity_flags=True, feature_groups=None, channels_by_group=None):
         self.names = tuple(names)
         self.max_steps = max_steps
         self.channels = tuple(channels)
         self.paired_names = tuple(paired_names)
+        if (not self.channels or not set(self.channels) <= {"absolute", "first", "previous"}
+                or len(set(self.channels)) != len(self.channels)):
+            raise ValueError(f"Unknown, empty or duplicate memory channels {channels!r}")
         if type(validity_flags) is not bool:
             raise ValueError("validity_flags must be a Boolean")
         self.validity_flags = validity_flags
-        if (not channels or not set(channels) <= {"absolute", "first", "previous"}
-                or len(set(channels)) != len(channels)):
-            raise ValueError(f"Unknown, empty or duplicate memory channels {channels!r}")
+        if feature_groups is None:
+            feature_groups = ("default",) * len(self.names)
+        if len(feature_groups) != len(self.names):
+            raise ValueError("Feature group assignments must match the feature schema")
+        self.feature_groups = tuple(feature_groups)
+        if channels_by_group is None:
+            channels_by_group = {}
+        if not isinstance(channels_by_group, dict):
+            raise ValueError("channels_by_group must be a mapping of group names to channels")
+        unknown_groups = set(channels_by_group) - set(self.feature_groups)
+        if unknown_groups:
+            raise ValueError(f"Unknown feature groups in channels_by_group: {unknown_groups}")
+        self.channels_by_group = {}
+        for group, selected in channels_by_group.items():
+            if (not isinstance(selected, (list, tuple))
+                    or not all(isinstance(channel, str) for channel in selected)
+                    or not set(selected) <= set(self.channels)
+                    or len(set(selected)) != len(selected)):
+                raise ValueError(
+                    f"Invalid memory channels for feature group {group!r}: {selected!r}"
+                )
+            self.channels_by_group[group] = tuple(selected)
+        self.group_channels = {
+            group: self.channels_by_group.get(group, self.channels)
+            for group in dict.fromkeys(self.feature_groups)
+        }
+        self.feature_channels = tuple(
+            self.group_channels[group] for group in self.feature_groups
+        )
+        self._channel_indices = {
+            channel: np.array([
+                index for index, group in enumerate(self.feature_groups)
+                if channel in self.group_channels[group]
+            ], dtype=int)
+            for channel in self.channels
+        }
         floors = floors or {}
         if set(floors) - set(names):
             raise ValueError(f"Unknown feature floors {set(floors) - set(names)}")
@@ -41,8 +77,8 @@ class EpisodeMemory:
         self._positive = np.array([n not in signed for n in names])
         kinds = ("value", "valid") if self.validity_flags else ("value",)
         self.columns = ("z", "x", "y") + tuple(
-            f"{channel}.{kind}.{name}" for channel in self.channels
-            for kind in kinds for name in self.names
+            f"{channel}.{kind}.{self.names[index]}" for channel in self.channels
+            for kind in kinds for index in self._channel_indices[channel]
         )
         self._single_width = len(self.columns)
         self.columns += tuple(f"paired.{kind}.{name}" for kind in kinds
@@ -89,6 +125,9 @@ class EpisodeMemory:
         values[:, pos] = np.log(np.maximum(values[:, pos], 0) + self._floor[pos])
         columns = []
         for channel in self.channels:
+            indices = self._channel_indices[channel]
+            if not len(indices):
+                continue
             if channel == "absolute":
                 data, flags = values, valid
             elif channel == "first":
@@ -97,10 +136,11 @@ class EpisodeMemory:
                 data = np.diff(values, axis=0, prepend=values[:1])
                 flags = np.zeros_like(valid)
                 flags[1:] = valid[1:] & valid[:-1]
-            columns.append(np.where(flags, data, 0))
+            columns.append(np.where(flags[:, indices], data[:, indices], 0))
             if self.validity_flags:
-                columns.append(flags)
-        history[:n, 3:self._single_width] = np.concatenate(columns, axis=1)
+                columns.append(flags[:, indices])
+        if columns:
+            history[:n, 3:self._single_width] = np.concatenate(columns, axis=1)
         if self.paired_names:
             # Already relative to a reference. Never take a second log or difference.
             paired_values = np.array([r.paired.values for r in self._records], np.float32)
