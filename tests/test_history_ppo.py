@@ -138,12 +138,13 @@ def test_past_attention_separates_current_and_padding(experiment):
 @pytest.mark.parametrize(
     "variant",
     [None, "attention", "spectral", "upstream_axis", "upstream_joint", "attention17",
-     "registry_features", "u01_axis"],
+     "registry_features", "u01_axis", "per_group_channels"],
 )
 def test_ppo_smoke_reload_and_evaluation(experiment, tmp_path, variant):
     selected = Experiment.load(variant=variant)
     cfg = replace(experiment, encoder={**selected.encoder, "width": 16},
-                  actions=selected.actions, features=selected.features, variant=variant,
+                  actions=selected.actions, features=selected.features, memory=selected.memory,
+                  variant=variant,
                   spectral_fit=selected.spectral_fit,
                   evaluation=replace(experiment.evaluation, baselines=[]))
     output = tmp_path / "training"
@@ -157,6 +158,15 @@ def test_ppo_smoke_reload_and_evaluation(experiment, tmp_path, variant):
         assert model.policy.action_dist.action_dims == [5, 5, 5, 2]
         assert len(model.sem_schema["features"]) == 7
         assert model.sem_schema["actions"]["heads"] == ["dz", "dx", "dy", "stop"]
+    elif variant == "per_group_channels":
+        assert model.sem_schema["columns"] == [
+            "z", "x", "y",
+            "absolute.value.steer_lmin_s2", "absolute.valid.steer_lmin_s2",
+            "first.value.polar_total", "first.value.qx", "first.value.qy",
+            "first.valid.polar_total", "first.valid.qx", "first.valid.qy",
+            "previous.value.gradient_energy", "previous.value.qx", "previous.value.qy",
+            "previous.valid.gradient_energy", "previous.valid.qx", "previous.valid.qy",
+        ]
     else:
         expected_actions = 13 if cfg.actions["mode"] == "axis" else 125
         assert len(model.sem_schema["actions"]) == expected_actions
