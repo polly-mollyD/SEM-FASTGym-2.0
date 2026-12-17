@@ -1,0 +1,35 @@
+{
+  "dataset_root": "data/sem_fastgym_v1",
+  "split": {"file": "configs/folds_cv5.json", "fold": 0},
+  "max_steps": 50,
+  "open_world_margin": 2,
+  "features": [
+    {"name": "upstream"},
+    {"name": "polar", "edges": [0.02, 0.06], "sectors": 8, "window": true}
+  ],
+  "spectral_fit": null,
+  "memory": {"channels": ["absolute", "first", "previous"], "epsilon": 1e-8, "floors": {}},
+  "actions": {"mode": "joint", "limit": 1},
+  "reward": {
+    "step_penalty": 0.05, "invalid_action_penalty": 1.0, "correct_stop_reward": 15.0,
+    "wrong_stop_penalty": 12.0, "wrong_stop_distance_penalty": 2.0, "center_entry_bonus": 3.0,
+    "truncation_penalty": 6.0, "shaping_normalize_to": 15.0, "left_area_penalty": 15.0
+  },
+  "encoder": {"name": "masked_mlp", "width": 64},
+  "training": {
+    "seed": 0, "device": "cpu", "threads": 1, "cache_size": 32768,
+    "total_timesteps": 900000, "checkpoint_interval": 100000,
+    "head": [64, 32], "share_encoder": true,
+    "ppo": {"learning_rate": 0.0001, "n_steps": 1024, "batch_size": 64, "n_epochs": 10,
+            "gamma": 0.99, "gae_lambda": 0.95, "clip_range": 0.2, "ent_coef": 0.03,
+            "target_kl": 0.03}
+  },
+  "evaluation": {"split": "val", "seed": 17, "starts_per_volume": 64,
+                 "baselines": ["onnx_all40", "hill_climb"], "trace_episodes": 2},
+  "variants": {
+    "attention17": {"actions": {"mode": "factorized", "limit": 1},
+                    "encoder": {"name": "past_attention", "width": 64, "heads": 2}},
+    "relative_only": {"memory": {"channels": ["first", "previous"]}},
+    "paper_features": {"features": [{"name": "upstream"}]}
+  }
+}

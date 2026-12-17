@@ -9,17 +9,24 @@ from .actions import build_actions
 from .config import Experiment
 from .observations import Observer
 from .rewards import OracleReward
+from .tables import TableExtractor, TableSimulator, load_tables
 
 
 class HistoryEnv(gym.Env):
-    def __init__(self, config: Experiment):
+    def __init__(self, config: Experiment, tables=None, split="train"):
         super().__init__()
-        self.sim = SEMSimulator(
-            config.dataset_root, volume_ids=config.volumes("train"),
+        volumes = config.volumes(split)
+        self.sim = (SEMSimulator if tables is None else TableSimulator)(
+            config.dataset_root, volume_ids=volumes,
             max_steps=config.max_steps, open_world_margin=config.open_world_margin,
         )
         self.actions = build_actions(**config.actions)
         self.observer = Observer(config, config.training.cache_size)
+        if tables is not None:
+            if config.spectral_fit is not None:
+                raise ValueError("spectral_fit needs images and cannot use feature tables")
+            self.observer.extractor = TableExtractor(
+                self.observer.extractor, self.sim, load_tables(tables, volumes))
         self.oracle = OracleReward(config.reward)
         self.observation_space = self.observer.memory.space
         self.action_space = self.actions.space

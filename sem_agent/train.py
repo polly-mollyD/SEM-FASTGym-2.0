@@ -10,11 +10,13 @@ from importlib.metadata import version
 from pathlib import Path
 from time import perf_counter
 
+import numpy as np
 from stable_baselines3.common.callbacks import BaseCallback, CheckpointCallback
 from stable_baselines3.common.logger import configure
 
 from .config import DEFAULT_CONFIG, Experiment, write_json
 from .env import HistoryEnv
+from .tables import build_tables
 from .ppo import build_model
 from .tracker import RunLog, utc, git_revision
 
@@ -53,6 +55,39 @@ class RolloutMetrics(BaseCallback):
         return True
 
 
+class Validation(BaseCallback):
+    """Deterministic exact-STOP rate on held-out volumes, on fixed starts."""
+
+    def __init__(self, cfg, tables, every, starts=64):
+        super().__init__()
+        self.every, self.next = every, every
+        self.env = HistoryEnv(cfg, tables, cfg.evaluation.split)
+        rng = np.random.default_rng(cfg.evaluation.seed)
+        self.starts = []
+        for vid in self.env.sim.volume_ids:
+            offsets = self.env.sim.start_offsets(vid)
+            picked = rng.choice(len(offsets), size=min(starts, len(offsets)), replace=False)
+            self.starts += [{"volume_id": vid, "start": offsets[i]} for i in picked]
+
+    def _on_step(self):
+        if self.num_timesteps < self.next:
+            return True
+        self.next += self.every
+        outcomes = []
+        for options in self.starts:
+            observation, _ = self.env.reset(options=options)
+            done = False
+            while not done:
+                action, _ = self.model.predict(observation, deterministic=True)
+                observation, _, terminated, truncated, info = self.env.step(action)
+                done = terminated or truncated
+            outcomes.append(info["outcome"])
+        rate = {k: outcomes.count(k) / len(outcomes) for k in ("success", "wrong_stop", "truncated")}
+        print(f"[validation @ {self.num_timesteps} steps] "
+              + " ".join(f"{k}={v:.3f}" for k, v in rate.items()), flush=True)
+        return True
+
+
 def provenance(cfg):
     packages = ("numpy", "opencv-python", "gymnasium", "torch", "stable-baselines3")
     source = hashlib.sha256()
@@ -87,7 +122,9 @@ def create_run_directory(root: Path) -> Path:
             continue
 
 
-def train(cfg: Experiment, output: Path | None = None, *, owner=None, hypothesis=None):
+def train(cfg: Experiment, output: Path | None = None, *, owner=None, hypothesis=None,
+          use_tables=False, workers=4, eval_interval=20000):
+    tables = build_tables(cfg, workers) if use_tables else None
     settings = cfg.training
     if output is None:
         output = create_run_directory(Path("outputs"))
@@ -99,7 +136,7 @@ def train(cfg: Experiment, output: Path | None = None, *, owner=None, hypothesis
     try:
         run.persist(started=utc(), status="Training")
         write_json(output / "config.json", asdict(cfg))
-        env = HistoryEnv(cfg)
+        env = HistoryEnv(cfg, tables)
         model = build_model(cfg, env)
         write_json(output / "schema.json", model.sem_schema)
         metadata = provenance(cfg)
@@ -112,6 +149,8 @@ def train(cfg: Experiment, output: Path | None = None, *, owner=None, hypothesis
                 save_freq=settings.checkpoint_interval, save_path=str(output / "checkpoints"),
                 name_prefix="ppo",
             ))
+        if tables is not None and eval_interval:
+            callbacks.append(Validation(cfg, tables, eval_interval))
         logger = configure(str(output), ["stdout", "csv"])
         model.set_logger(logger)
         start = perf_counter()
@@ -142,6 +181,10 @@ def main():
     parser.add_argument("--dataset-root", type=str)
     parser.add_argument("--timesteps", type=int, help="SB3 rounds up to a complete rollout")
     parser.add_argument("--seed", type=int)
+    parser.add_argument("--tables", action="store_true",
+                        help="Precompute features once (much faster) and validate while training")
+    parser.add_argument("--workers", type=int, default=4, help="Processes for building tables")
+    parser.add_argument("--eval-interval", type=int, default=20000, help="0 disables validation")
     parser.add_argument("--owner")
     parser.add_argument("--hypothesis")
     args = parser.parse_args()
@@ -153,7 +196,8 @@ def main():
         settings = replace(settings, total_timesteps=args.timesteps)
     if args.seed is not None:
         settings = replace(settings, seed=args.seed)
-    train(replace(cfg, training=settings), args.output, owner=args.owner, hypothesis=args.hypothesis)
+    train(replace(cfg, training=settings), args.output, owner=args.owner, hypothesis=args.hypothesis,
+          use_tables=args.tables, workers=args.workers, eval_interval=args.eval_interval)
 
 
 if __name__ == "__main__":
