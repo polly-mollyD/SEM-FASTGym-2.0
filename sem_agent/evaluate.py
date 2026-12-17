@@ -13,7 +13,7 @@ import numpy as np
 from sem_fastgym import evaluate_controller
 
 from .config import DEFAULT_CONFIG, Experiment, write_json
-from .controllers import BASELINES, Episode
+from .controllers import AUTHOR_BASELINES, BASELINES, Episode
 from .tracker import git_revision, primary_evaluation
 
 
@@ -75,7 +75,14 @@ def evaluate(cfg: Experiment, output: Path, agent=None):
     names = settings.baselines
     if len(set(names)) != len(names) or not set(names) <= BASELINES.keys():
         raise ValueError(f"Choose distinct baselines from {list(BASELINES)}")
-    controllers = {name: BASELINES[name]() for name in names}
+    controllers = {
+        name: (
+            BASELINES[name](seed=settings.seed)
+            if name in AUTHOR_BASELINES
+            else BASELINES[name]()
+        )
+        for name in names
+    }
     if agent is not None:
         controllers["ppo"] = agent
     if not controllers:

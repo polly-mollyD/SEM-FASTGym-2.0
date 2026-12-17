@@ -155,7 +155,7 @@ The **Base value** column describes what is active without a variant. The
 | `reward` | Values shown in the JSON above | Nine non-negative coefficients; see [Reward](#reward). |
 | `encoder` | `masked_mlp`, width `64` | `masked_mlp`, `cross_attention`, `past_attention`, `plain47`, or `baseline_config` (`plain47` alias); see [Encoder](#encoder). |
 | `training` | Values shown in the JSON above | Training fields and PPO kwargs; see [Training and PPO](#training-and-ppo). |
-| `evaluation` | `val`, 8 starts/volume, both baselines | Evaluation fields; see [Evaluation](#evaluation). |
+| `evaluation` | `val`, 8 starts/volume, `onnx_all40` + `hill_climb` | Evaluation fields; see [Evaluation](#evaluation). |
 | `variants` | Catalogue of named alternatives | No variant is active unless selected; see [Built-in variants](#built-in-variants-and-merge-rules). |
 
 ## Dataset and split
@@ -645,14 +645,62 @@ environment. SB3 rounds `total_timesteps` up to a complete rollout.
 | Field | Allowed value | Base value |
 |---|---|---|
 | `split` | Configured split name; `"test"`/`"train"` are available only if present in the split config. | `"val"` |
-| `seed` | Integer; evaluation sampler seed. | `0` |
+| `seed` | Integer; evaluation sampler and stochastic-baseline seed. | `0` |
 | `starts_per_volume` | Positive integer or `null`; `null` evaluates all starts. | `8` |
-| `baselines` | Unique names chosen from `"onnx_all40"` and `"hill_climb"`. | `["onnx_all40", "hill_climb"]` |
+| `baselines` | Unique names from the list below. The PPO checkpoint being evaluated is added separately as `ppo`. | `["onnx_all40", "hill_climb"]` |
 | `trace_episodes` | Integer `>= 0`; number of initial episodes to save traces. `0` disables traces. | `2` |
+
+### Available evaluation baselines
+
+The following methods are available by adding their names to
+`evaluation.baselines`. They run alongside the checkpoint on the same sampled
+scenarios and share its `max_steps` acquisition budget.
+
+| Name | Controller |
+|---|---|
+| `onnx_all40` | Authors' pretrained all-40-volume ONNX PPO policy; an in-domain reference, not a held-out result. |
+| `stop_at_start` | Stop at the initial setpoint. |
+| `random_sampling` | Authors' random-sampling sharpness search. |
+| `coordinate_sweep` | Authors' fixed-step coordinate sweep. |
+| `hill_climb` | Authors' greedy sharpness hill climb. |
+| `quadratic_line_search` | Authors' per-axis quadratic line search. |
+| `nelder_mead` | Authors' Nelder–Mead simplex search. |
+| `ong1997` | Authors' FFT-sector autofocus/autostigmation rule. |
+| `beacon` | Authors' BEACON Gaussian-process Bayesian optimization. |
+| `gpr_exploit` | Authors' Gaussian-process exploitation search. |
+
+These author methods use the first parameter set in each method's declared
+parameter grid. No separate per-method config or train-fold parameter search is
+performed. This makes them directly runnable, but their results are not the
+train-tuned results produced by `scripts/run_baselines.py`. `BEACON` and
+`gpr_exploit` require scikit-learn; install the `baselines` extra if needed.
+
+`MAPFoSt` is not a direct-evaluation choice: it requires precomputed
+MAPFoSt tables and fold-specific calibration. `DeepFocus` and the DAgger
+variants require separately trained models. They are therefore not listed
+above. `onnx_all40` is included despite being trained because its pretrained
+weights are already bundled; it was trained on all 40 volumes and should be
+treated as an in-domain reference.
 
 The evaluation CLI can override split, starts-per-volume, baselines, and
 exhaustive mode without editing the JSON. Its `--split` choices are `val` and
 `test`.
+
+For example, to evaluate a saved checkpoint together with the pretrained ONNX
+reference and selected direct baselines, list their names in the checkpoint's
+`evaluation.baselines`:
+
+```json
+{
+  "evaluation": {
+    "split": "val",
+    "seed": 0,
+    "starts_per_volume": 8,
+    "baselines": ["onnx_all40", "hill_climb", "coordinate_sweep"],
+    "trace_episodes": 2
+  }
+}
+```
 
 ## Built-in variants and merge rules
 
@@ -721,7 +769,7 @@ memory settings:
 | `--output PATH` | Required new results directory. |
 | `--dataset-root PATH` | Override `dataset_root`. |
 | `--split {val,test}` | Override `evaluation.split`. |
-| `--baselines [NAME ...]` | Override baselines; available names are `onnx_all40` and `hill_climb`. |
+| `--baselines [NAME ...]` | Override baselines; see [Available evaluation baselines](#available-evaluation-baselines). |
 | `--starts-per-volume INT` | Evaluate this many starts per volume. Mutually exclusive with `--exhaustive`. |
 | `--exhaustive` | Evaluate all available starts. Mutually exclusive with `--starts-per-volume`. |
 

@@ -110,6 +110,43 @@ def test_final_fit_split_can_evaluate_on_training_volumes(synthetic_dataset):
         Experiment.from_dict(data)
 
 
+@pytest.mark.parametrize(
+    "baseline",
+    [
+        "stop_at_start",
+        "random_sampling",
+        "coordinate_sweep",
+        "hill_climb",
+        "quadratic_line_search",
+        "nelder_mead",
+        "ong1997",
+        "beacon",
+        "gpr_exploit",
+    ],
+)
+def test_author_baselines_run_in_matched_evaluation(cfg, tmp_path, baseline):
+    if baseline in {"beacon", "gpr_exploit"}:
+        pytest.importorskip("sklearn")
+    from sem_agent.evaluate import evaluate
+
+    evaluation = replace(
+        cfg.evaluation,
+        split="val",
+        starts_per_volume=1,
+        baselines=[baseline],
+        trace_episodes=1,
+    )
+    run_cfg = replace(cfg, max_steps=5, open_world_margin=2, evaluation=evaluation)
+    output = tmp_path / baseline
+
+    summary = evaluate(run_cfg, output)
+
+    assert summary[baseline]["n_episodes"] == 1
+    assert summary[baseline]["n_volumes"] == 1
+    assert (output / f"{baseline}.json").is_file()
+    assert (output / "scenarios.json").is_file()
+
+
 def test_variant_selection():
     base = Experiment.load()
     assert base.features == [{"name": "registry", "groups": ["U01"]}]
