@@ -14,10 +14,9 @@ Run from the repository root with Python 3.11 or later. These examples use Power
 
 ```powershell
 py -3.11 -m venv .venv
-$py = ".\.venv\Scripts\python.exe"
-& $py -m pip install -e ".[agent,deploy,test]"
+& .\.venv\Scripts\python.exe -m pip install -e ".[agent,deploy,test]"
 if (-not (Test-Path data/sem_fastgym_v1/volumes.csv)) {
-    & $py scripts/download_dataset.py
+    & .\.venv\Scripts\python.exe scripts/download_dataset.py
 }
 ```
 
@@ -25,11 +24,11 @@ if (-not (Test-Path data/sem_fastgym_v1/volumes.csv)) {
 
 ## Train and evaluate your own agent
 
-Start with [configs/full_history.json](configs/full_history.json). Its default configuration trains PPO on CPU with one unsigned image descriptor, all acquired measurements in episode history, a masked MLP, and 13 actions. Fold 0 contains 32 training volumes and eight validation volumes. Use a fresh directory for each run and evaluation.
+Start with [configs/full_history.json](configs/full_history.json). To write your own JSON, use the [full-history configuration reference](docs/full_history_config_reference.md). It documents the schema, defaults, feature groups, encoders, splits, rewards, and variants. The default configuration trains PPO on CPU with one unsigned image descriptor, all acquired measurements in episode history, a masked MLP, and 13 actions. Fold 0 contains 32 training volumes and eight validation volumes. Use a fresh directory for each run and evaluation.
 
 ```powershell
-& $py -m sem_agent.train --config configs/full_history.json --seed 0 --output outputs/my_run
-& $py -m sem_agent.evaluate --model outputs/my_run/model.zip --reserve --baselines hill_climb --output outputs/my_run/eval
+& .\.venv\Scripts\python.exe -m sem_agent.train --config configs/full_history.json --seed 0 --output outputs/my_run
+& .\.venv\Scripts\python.exe -m sem_agent.evaluate --model outputs/my_run/model.zip --reserve --baselines hill_climb --output outputs/my_run/eval
 ```
 
 `--model` selects the saved weights. `--output` selects where to write the report. The evaluation above runs the original `ppo`, `ppo_reserve`, and `hill_climb` on identical starts. Set `"reserve": true` in the JSON's `evaluation` object to enable this comparison by default for checkpoints trained from that config. For an existing checkpoint, use `--reserve` or pass a config with the desired evaluation settings through `--config`. Use `--no-reserve` to turn off a saved setting. Training always updates the PPO policy itself.
@@ -44,7 +43,39 @@ Start with [configs/full_history.json](configs/full_history.json). Its default c
 | Held-out split, repeatable starts and traces | `evaluation.split`, `evaluation.seed`, `evaluation.starts_per_volume`, `evaluation.trace_episodes` |
 | Classical comparisons | `--baselines hill_climb coordinate_sweep` or `evaluation.baselines` |
 
-For a quick pipeline check, add `--timesteps 512` to training and `--starts-per-volume 2` to evaluation. Read the [configuration reference](docs/full_history_config_reference.md) for all fields and [the experiment guide](docs/full_history.md) for variants such as `baseline_config` (`plain47`), `attention17`, and `upstream_joint`. The paper-style trainer is documented in [the upstream workflow](docs/upstream.md) and uses [scripts/train_agent.py](scripts/train_agent.py) with its own JSON schema.
+For a quick pipeline check, add `--timesteps 512` to training and `--starts-per-volume 2` to evaluation. See [the experiment guide](docs/full_history.md) for variants such as `baseline_config` (`plain47`), `attention17`, and `upstream_joint`. The paper-style trainer is documented in [the upstream workflow](docs/upstream.md) and uses [scripts/train_agent.py](scripts/train_agent.py) with its own JSON schema.
+
+### Training options
+
+| Option for `python -m sem_agent.train` | Effect |
+| --- | --- |
+| `--config PATH` | Load an experiment JSON. Defaults to `configs/full_history.json`. |
+| `--variant NAME` | Apply a named override from the config's `variants` object. |
+| `--output DIR` | Write config, checkpoints, and logs to a new run directory. Omit to create `outputs/RUN_NNN_YYYYMMDD_HHMMSS`. |
+| `--dataset-root DIR` | Override the dataset path. The directory must contain `volumes.csv`. |
+| `--timesteps N` | Override the training budget. PPO completes its final rollout, so the recorded total can be higher. |
+| `--seed N` | Override the training seed. Evaluation uses its own seed. |
+| `--owner TEXT`, `--hypothesis TEXT` | Record the experiment owner and hypothesis in the run tracker. Quote values containing spaces. |
+
+### Evaluation options
+
+| Option for `python -m sem_agent.evaluate` | Effect |
+| --- | --- |
+| `--model PATH` | Evaluate a saved `sem_agent` PPO ZIP. The checkpoint supplies the model, volumes, and episode budget. |
+| `--paper-onnx DIR` | Evaluate an exported Paper bundle containing `policy.onnx` and `deploy_meta.json`. Choose one model source. Omit both model flags to evaluate only baselines. |
+| `--config PATH` | Set up the simulator and evaluation for ONNX or baseline-only runs. With `--model`, use just the file's `evaluation` section. |
+| `--output DIR` | Required. Write reports to a new directory. |
+| `--dataset-root DIR` | Override the dataset directory for this evaluation. |
+| `--split train\|val\|test` | Choose an available split. The default is the evaluation split in the resolved config. |
+| `--seed N` | Set the evaluation seed for scenario sampling. Keep it fixed across runs you want to compare. |
+| `--max-steps N` | Set the acquisition budget for ONNX or baseline-only evaluation. Saved PPO uses its embedded budget. |
+| `--starts-per-volume N` | Sample up to N starting positions on each volume. Each controller receives the same starts. |
+| `--exhaustive` | Evaluate all recorded starts. Choose this or `--starts-per-volume`. |
+| `--reserve`, `--no-reserve` | Include or exclude the Reserve controller alongside the base model. The JSON setting is `evaluation.reserve`. |
+| `--baselines [NAME ...]` | Override the config's baseline list. With no names, evaluate just the selected model modes. |
+| `--primary` | Attach the agreed primary evaluation to a completed run. Requires `--model <run-dir>/model.zip`. |
+
+Baseline names are `hill_climb`, `coordinate_sweep`, `quadratic_line_search`, `nelder_mead`, `ong1997`, `beacon`, `gpr_exploit`, `random_sampling`, `stop_at_start`, and `onnx_all40`. Both commands accept `--help` for their CLI reference.
 
 ## Evaluate the pretrained Paper agent
 
@@ -53,10 +84,18 @@ Download `paper_s0_fold0_1300k.zip` from the [original Paper release](https://gi
 ```powershell
 Expand-Archive outputs/paper_s0_fold0_1300k.zip -DestinationPath outputs/paper_bundle
 $paper = "outputs/paper_bundle/pretrained/paper_s0_fold0"
-& $py -m sem_agent.evaluate --paper-onnx $paper --reserve --baselines hill_climb coordinate_sweep --output outputs/paper_eval
+& .\.venv\Scripts\python.exe -m sem_agent.evaluate --paper-onnx $paper --reserve --baselines hill_climb coordinate_sweep --output outputs/paper_eval
 ```
 
 The evaluator loads these pretrained weights through `--paper-onnx`, then uses the same simulator and reporting as `--model`. The summary contains `paper_onnx`, `paper_onnx_reserve`, and the selected baselines. Omit `--reserve` for the original actor alone, or use `--baselines` with no names to evaluate only the Paper controllers. With no config override, Paper uses fold 0, seed 17, 64 starts per validation volume, a 50-frame budget, and a two-step synthetic margin.
+
+Use `--starts-per-volume N` to change the number of starting positions sampled from each volume. The default runs 8 × 64 = 512 episodes per controller on fold 0. For a quick comparison, use two starts per volume (16 episodes per controller):
+
+```powershell
+& .\.venv\Scripts\python.exe -m sem_agent.evaluate --paper-onnx $paper --reserve --baselines hill_climb --starts-per-volume 2 --output outputs/paper_quick_eval
+```
+
+Use `--exhaustive` to evaluate every recorded start. Each controller uses the same start list within a run. Changing the number of starts changes the sampled scenarios, so use the default 64 to reproduce the release's 512-start result.
 
 The checkpoint was exported after 1.3 million training timesteps. It uses two image features, a 47-value trajectory representation, hidden layers `[64, 64, 32]` with tanh, and the 13 axis actions. Reserve uses the same ONNX weights. [Paper training configuration](configs/cv5_fold0_paper.json) · [Original checkpoint release](https://github.com/polly-mollyD/SEM-FASTGym-2.0/releases/tag/paper-s0-fold0-1300k)
 
@@ -84,18 +123,30 @@ Trace positions are relative to the episode's starting coordinate. Episode start
 Use the checkpoint script to plot success and mean steps against training timesteps. PPO mode reads `checkpoints/ppo_<timesteps>_steps.zip` from the run directory and normally evaluates both train and validation. This example matches the default training configuration's checkpoint interval:
 
 ```powershell
-& $py scripts/evaluate_checkpoints.py --run-dir outputs/my_run --max-timestep 32768 --interval 8192 --starts-per-volume 8 --reserve
-& $py scripts/evaluate_checkpoints.py --run-dir outputs/paper_curve --max-timestep 1300000 --interval 50000 --split val --reserve --paper-onnx "1300000=$paper"
+& .\.venv\Scripts\python.exe scripts/evaluate_checkpoints.py --run-dir outputs/my_run --max-timestep 32768 --interval 8192 --starts-per-volume 8 --reserve
 ```
 
-The script saves `checkpoint_evaluation.csv`, PNG and PDF charts, and individual benchmark artifacts. Repeat `--paper-onnx TIMESTEP=DIR` for every ONNX checkpoint you have. The Paper release provides the 1.3M export. Earlier points, including step 0, are marked missing until you supply their corresponding bundles. Comparing controllers requires identical starts, simulator margin, and acquisition budget. The upstream `onnx_all40` policy was trained on all 40 volumes and serves as an in-domain reference.
+The script saves `checkpoint_evaluation.csv`, PNG and PDF charts, and individual benchmark artifacts. For the published Paper release, use the [single-model evaluation command](#evaluate-the-pretrained-paper-agent) above. The release includes weights at 1.3M timesteps only, so it supports comparing base and Reserve at that checkpoint. An ONNX learning curve requires separately exported weights from multiple training checkpoints. If you have those exports, pass one `--paper-onnx TIMESTEP=DIR` option for each bundle. The CSV marks absent checkpoints as missing.
+
+| Option for `scripts/evaluate_checkpoints.py` | Effect |
+| --- | --- |
+| `--run-dir DIR` | Required. Write reports here. For PPO, read this directory's `checkpoints/` files. |
+| `--max-timestep N` | Required. Inclusive upper limit for the checkpoint sweep. |
+| `--interval N` | Checkpoint spacing, default 50,000 timesteps. Set it to the saved checkpoint interval. |
+| `--split train\|val` | Select a split. The default runs both. |
+| `--starts-per-volume N` | Sample up to N starts per volume, default 64. |
+| `--reserve`, `--no-reserve` | Include or exclude Reserve in the sweep. |
+| `--paper-onnx TIMESTEP=DIR` | Use ONNX exports. Repeat this option for each available checkpoint. |
+| `--config PATH` | Override PPO evaluation settings or configure the ONNX benchmark. |
+
+Comparing controllers requires identical starts, simulator margin, and acquisition budget. The upstream `onnx_all40` policy was trained on all 40 volumes and serves as an in-domain reference.
 
 ## Experiment records and development
 
 ```powershell
-& $py -m sem_agent.train --config configs/full_history.json --owner Alex --hypothesis "A masked history policy improves exact STOP" --output outputs/team_run
-& $py -m sem_agent.evaluate --model outputs/team_run/model.zip --primary --reserve --output outputs/team_run/validation
-& $py -m pytest -q
+& .\.venv\Scripts\python.exe -m sem_agent.train --config configs/full_history.json --owner Alex --hypothesis "A masked history policy improves exact STOP" --output outputs/team_run
+& .\.venv\Scripts\python.exe -m sem_agent.evaluate --model outputs/team_run/model.zip --primary --reserve --output outputs/team_run/validation
+& .\.venv\Scripts\python.exe -m pytest -q
 ```
 
 Training records the resolved config, schema, run UUID, provenance, PPO counters and progress. `--primary` attaches the agreed evaluation of a completed run once and uses the base `ppo` metrics in the tracker. The Reserve results remain available in the same report. Follow [experiment recording](record_experiment_data.md) when adding a shared JSON to [experiments/](experiments/).
