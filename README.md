@@ -65,6 +65,8 @@ The checkpoint was exported after 1.3 million training timesteps. It uses two im
 | Paper ONNX | 435/512 (84.96%) | 22.92 | 3,682/4,288 (85.87%) |
 | Paper ONNX + Reserve | 504/512 (98.44%) | 26.18 | 4,134/4,288 (96.41%) |
 
+At a 25-frame budget (`--max-steps 25`), the same 512 starts give 333/512 (65.0%) for Paper ONNX and 453/512 (88.5%) with Reserve. The 1.3M export is also committed in [pretrained/paper_s0_fold0](pretrained/paper_s0_fold0/README.md), so a clone needs no release download.
+
 The 512-start evaluation was reproduced through `sem_agent.evaluate`. The exhaustive column comes from the companion evaluation report. The original checkpoint was selected from seven runs on these validation volumes. Reserve was designed after reviewing the 512 scenarios. The exhaustive evaluation tests additional starting coordinates on the same volumes. These measurements establish simulator performance on fold 0. Generalization to new specimens and live microscope performance remain unverified.
 
 ## Inspect decisions and learning curves
