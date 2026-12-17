@@ -1,5 +1,6 @@
 """Inference on an already reset simulator. No Gym rewards or hidden state access."""
 
+from functools import partial
 from time import perf_counter
 
 import numpy as np
@@ -129,36 +130,148 @@ class OnnxReference:
             episode.apply(self.table.decode(self.policy.act(obs)), features.tolist())
 
 
-class HillClimb:
-    """Run the original greedy search, charging the final return to the chosen point."""
+class _IndexedMeasures:
+    def __init__(self, episode, name):
+        self.episode = episode
+        self.name = name
+
+    def __getitem__(self, position):
+        return self.episode.cached_measure(self.name, position)
+
+
+class _AuthorEpisode:
+    """Adapt author baseline measurement calls to budgeted simulator acquisitions."""
+
+    _ONG_NAMES = ("P", "R12", "R34", "S12", "S34")
+
+    def __init__(self, episode):
+        self.episode = episode
+        self.pos = episode.position
+        self.start = episode.position
+        self._start_unread = True
+        self._images = {self.start: episode.image}
+        self._measurements = {}
+        self.table = {
+            f"ong3__{name}": _IndexedMeasures(self, f"ong3__{name}")
+            for name in self._ONG_NAMES
+        }
+
+    @staticmethod
+    def clip(position):
+        return tuple(int(round(float(value))) for value in position)
+
+    def index(self, position):
+        return self.clip(position)
+
+    def move(self, position):
+        self.pos = self.clip(position)
+        return self.pos
+
+    def _acquire(self, position):
+        position = self.clip(position)
+        if self._start_unread and position == self.start:
+            self._start_unread = False
+            return self._images[position]
+        image = self.episode.acquire_at(position)
+        self._images[position] = image
+        return image
+
+    def _measure(self, position, name):
+        position = self.clip(position)
+        image = self._images.get(position)
+        if image is None:
+            raise RuntimeError(f"Baseline requested an unacquired measurement at {position}")
+        values = self._measurements.setdefault(position, {})
+
+        if name in values:
+            return values[name]
+
+        if name in ("measure__variance", "measure__normvar"):
+            gray = image.astype(np.float64)
+            mean, variance = float(gray.mean()), float(gray.var())
+            values["measure__variance"] = variance
+            values["measure__normvar"] = variance / max(mean, 1e-9) ** 2
+        elif name == "measure__variance_med3":
+            import cv2
+
+            median = cv2.medianBlur(image, 3)
+            values["measure__variance_med3"] = float(median.astype(np.float64).var())
+        elif name.startswith("ong3__"):
+            import cv2
+            from baselines.tables import ong_counts
+
+            median = cv2.medianBlur(image, 3)
+            values.update({f"ong3__{key}": data for key, data in ong_counts(median).items()})
+        elif name.startswith("measure__"):
+            from baselines.tables import scalar_measures
+
+            values.update({
+                f"measure__{key}": value
+                for key, value in scalar_measures(image).items()
+            })
+            if name == "measure__polar_total":
+                from baselines.tables_open import POLAR
+                from sem_fastgym.features import PolarConfig, fft_polar_features
+
+                values[name] = float(
+                    fft_polar_features(image, polar=PolarConfig.from_dict(POLAR))[0]
+                )
+        else:
+            raise KeyError(name)
+
+        return values[name]
+
+    def value(self, name, position):
+        position = self.clip(position)
+        self._acquire(position)
+        return self._measure(position, name)
+
+    def cached_measure(self, name, position):
+        return self._measure(position, name)
+
+
+class AuthorBaseline:
+    """Run a non-learned author method using its first declared parameter set."""
+
+    def __init__(self, name, seed=0):
+        self.name = name
+        self.seed = seed
+        self._episode_index = 0
 
     def run(self, episode):
-        from baselines.methods import hill_climb
+        from baselines.methods import METHODS
 
-        class Measurements:
-            pos = episode.position
-            first = True
-
-            def value(self, name, pos):
-                if name != "measure__variance":
-                    raise ValueError(name)
-                if self.first and pos == episode.position:
-                    self.first = False
-                    return episode.image.var()
-                return episode.acquire_at(pos).var()
-
-            def move(self, pos):
-                self.pos = pos
-                return pos
-
+        spec = METHODS[self.name]
+        method = spec["fn"]
+        if method is None or spec.get("fit") or not spec.get("grid"):
+            raise ValueError(f"{self.name} is not a directly runnable non-learned baseline")
+        params = dict(spec["grid"][0])
+        baseline_episode = _AuthorEpisode(episode)
+        rng = np.random.default_rng(np.random.SeedSequence([self.seed, self._episode_index]))
+        self._episode_index += 1
         try:
-            best = hill_climb(Measurements(), {"measure": "variance", "steps": (1,)}, None)
-            if best != episode.position:
-                episode.acquire_at(best)
-            episode.apply(STOP)
+            final = baseline_episode.clip(method(baseline_episode, params, rng))
+            if not episode.done and final != episode.position:
+                episode.acquire_at(final)
+            if not episode.done:
+                episode.apply(STOP)
         except EpisodeDone:
-            # acquire_at already charged the out-of-area or over-budget attempt.
             return
 
 
-BASELINES = {"onnx_all40": OnnxReference, "hill_climb": HillClimb}
+AUTHOR_BASELINES = (
+    "stop_at_start",
+    "random_sampling",
+    "coordinate_sweep",
+    "hill_climb",
+    "quadratic_line_search",
+    "nelder_mead",
+    "ong1997",
+    "beacon",
+    "gpr_exploit",
+)
+
+BASELINES = {
+    "onnx_all40": OnnxReference,
+    **{name: partial(AuthorBaseline, name) for name in AUTHOR_BASELINES},
+}

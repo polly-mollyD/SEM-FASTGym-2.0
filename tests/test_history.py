@@ -1,6 +1,7 @@
 """Feature, normalization and simulator contract tests, independent of PyTorch."""
 
 from dataclasses import replace
+import json
 from pathlib import Path
 
 import cv2
@@ -93,6 +94,59 @@ def test_configuration(cfg, tmp_path):
         env.reset(options={"volume_id": "vol_03"})
 
 
+def test_final_fit_split_can_evaluate_on_training_volumes(synthetic_dataset):
+    data = json.loads(Path("configs/full_history.json").read_text(encoding="utf-8"))
+    data["dataset_root"] = str(synthetic_dataset)
+    data["split"] = {"train": ["vol_01", "vol_02", "vol_03"]}
+    data["evaluation"]["split"] = "train"
+
+    cfg = Experiment.from_dict(data)
+    assert cfg.split == {"train": ["vol_01", "vol_02", "vol_03"]}
+    assert cfg.volumes("train") == ["vol_01", "vol_02", "vol_03"]
+    assert cfg.evaluation.split == "train"
+
+    data["evaluation"]["split"] = "val"
+    with pytest.raises(ValueError, match="Evaluation split 'val' is not configured"):
+        Experiment.from_dict(data)
+
+
+@pytest.mark.parametrize(
+    "baseline",
+    [
+        "stop_at_start",
+        "random_sampling",
+        "coordinate_sweep",
+        "hill_climb",
+        "quadratic_line_search",
+        "nelder_mead",
+        "ong1997",
+        "beacon",
+        "gpr_exploit",
+    ],
+)
+def test_author_baselines_run_in_matched_evaluation(cfg, tmp_path, baseline):
+    if baseline in {"beacon", "gpr_exploit"}:
+        pytest.importorskip("sklearn")
+    from sem_agent.evaluate import evaluate
+
+    evaluation = replace(
+        cfg.evaluation,
+        split="val",
+        starts_per_volume=1,
+        baselines=[baseline],
+        trace_episodes=1,
+    )
+    run_cfg = replace(cfg, max_steps=5, open_world_margin=2, evaluation=evaluation)
+    output = tmp_path / baseline
+
+    summary = evaluate(run_cfg, output)
+
+    assert summary[baseline]["n_episodes"] == 1
+    assert summary[baseline]["n_volumes"] == 1
+    assert (output / f"{baseline}.json").is_file()
+    assert (output / "scenarios.json").is_file()
+
+
 def test_variant_selection():
     base = Experiment.load()
     assert base.features == [{"name": "registry", "groups": ["U01", "U02"]}]
@@ -111,7 +165,10 @@ def test_variant_selection():
     assert joint.features == [{"name": "upstream"}]
     assert axis.split == base.split and axis.training == base.training
     relative = Experiment.load(variant="relative_only")
-    assert relative.memory["channels"] == ["first", "previous"]
+    assert relative.memory["channels"] == ["absolute", "first", "previous"]
+    assert relative.features[0]["groups"] == [{
+        "name": "U01", "channels": ["first", "previous"]
+    }]
     assert relative.memory["epsilon"] == base.memory["epsilon"]
     assert Experiment.load(variant="spectral").spectral_fit is not None
     assert Experiment.load(variant="attention").encoder["name"] == "cross_attention"
@@ -250,6 +307,61 @@ def test_memory_without_validity_flags():
     for invalid in ("yes", 0, None):
         with pytest.raises(ValueError, match="validity_flags"):
             EpisodeMemory(("measurement",), set(), 1, validity_flags=invalid)
+
+
+def test_memory_channels_by_feature_group():
+    memory = EpisodeMemory(
+        ("u01", "u02", "t06"), {"t06"}, 3,
+        feature_groups=("U01", "U02", "T06"),
+        channels_by_group={
+            "U01": ["absolute"],
+            "U02": ["first"],
+            "T06": ["previous"],
+        },
+        floors={"u01": 1.0, "u02": 1.0},
+    )
+    memory.append((0, 0, 0), FeatureRecord((1, 2, -0.5), (True, True, True)))
+    memory.append((0, 1, 0), FeatureRecord((4, 8, 0.5), (True, True, True)))
+
+    assert memory.columns == (
+        "z", "x", "y",
+        "absolute.value.u01", "absolute.valid.u01",
+        "first.value.u02", "first.valid.u02",
+        "previous.value.t06", "previous.valid.t06",
+    )
+    assert memory.group_channels == {
+        "U01": ("absolute",), "U02": ("first",), "T06": ("previous",)
+    }
+    history = memory.policy_view()["history"]
+    np.testing.assert_allclose(history[0, 3:], [np.log(2), 1, 0, 1, 0, 0])
+    np.testing.assert_allclose(history[1, 3:], [np.log(5), 1, np.log(3), 1, 1, 1])
+
+    with pytest.raises(ValueError, match="Unknown feature groups"):
+        EpisodeMemory(("value",), set(), 1, feature_groups=("U01",),
+                      channels_by_group={"U02": ["absolute"]})
+    with pytest.raises(ValueError, match="Invalid memory channels"):
+        EpisodeMemory(("value",), set(), 1, feature_groups=("U01",),
+                      channels_by_group={"U01": ["unknown"]})
+
+
+def test_registry_feature_channel_selection(cfg):
+    env = HistoryEnv(replace(
+        cfg,
+        features=[{
+            "name": "registry",
+            "groups": [
+                {"name": "U01", "channels": ["absolute"]},
+                {"name": "U02", "channels": ["first", "previous"]},
+            ],
+        }],
+    ))
+    assert env.observer.extractor.feature_groups == ["U01", "U02"]
+    assert env.observer.memory.columns == (
+        "z", "x", "y",
+        "absolute.value.steer_lmin_s2", "absolute.valid.steer_lmin_s2",
+        "first.value.polar_total", "first.valid.polar_total",
+        "previous.value.polar_total", "previous.valid.polar_total",
+    )
 
 
 def test_safe_history_and_clamping(cfg):

@@ -20,7 +20,9 @@ class Observer:
         self.paired = SpectralFit(**config.spectral_fit) if config.spectral_fit is not None else None
         self.memory = EpisodeMemory(
             self.extractor.names, self.extractor.signed, config.max_steps,
-            paired_names=self.paired.names if self.paired else (), **config.memory
+            paired_names=self.paired.names if self.paired else (),
+            feature_groups=self.extractor.feature_groups,
+            channels_by_group=self.extractor.channels_by_group, **config.memory
         )
         if (config.encoder["name"] == "tcn"
                 and "neighbour_measurements" in config.encoder.get("inputs", ())

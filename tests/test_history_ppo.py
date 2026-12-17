@@ -18,7 +18,7 @@ torch = pytest.importorskip("torch")
 pytest.importorskip("stable_baselines3")
 
 from sem_agent.encoders import ENCODERS
-from sem_agent.ppo import load_controller
+from sem_agent.ppo import build_model, load_controller
 from sem_agent.train import train
 
 
@@ -135,15 +135,39 @@ def test_past_attention_separates_current_and_padding(experiment):
     batch["history"][0, 0] = 0
     assert not torch.allclose(third[:, :16], encoder(batch)[:, :16])
 
+
+def test_plain47_build_model_smoke(experiment):
+    selected = Experiment.load(variant="baseline_config")
+    cfg = replace(
+        experiment,
+        max_steps=50,
+        features=selected.features,
+        memory=selected.memory,
+        actions=selected.actions,
+        encoder=selected.encoder,
+        training=selected.training,
+    )
+    env = HistoryEnv(cfg)
+    try:
+        model = build_model(cfg, env)
+        observation, _ = env.reset(seed=0)
+        action, _ = model.predict(observation, deterministic=True)
+        assert model.policy.features_extractor.features_dim == 47
+        assert env.action_space.contains(action)
+    finally:
+        env.close()
+
+
 @pytest.mark.parametrize(
     "variant",
     [None, "attention", "spectral", "upstream_axis", "upstream_joint", "attention17",
-     "registry_features", "u01_axis", "gru"],
+     "registry_features", "u01_axis", "per_group_channels", "gru"],
 )
 def test_ppo_smoke_reload_and_evaluation(experiment, tmp_path, variant):
     selected = Experiment.load(variant=variant)
     cfg = replace(experiment, encoder={**selected.encoder, "width": 16},
-                  actions=selected.actions, features=selected.features, variant=variant,
+                  actions=selected.actions, features=selected.features, memory=selected.memory,
+                  variant=variant,
                   spectral_fit=selected.spectral_fit,
                   evaluation=replace(experiment.evaluation, baselines=[]))
     output = tmp_path / "training"
@@ -157,6 +181,15 @@ def test_ppo_smoke_reload_and_evaluation(experiment, tmp_path, variant):
         assert model.policy.action_dist.action_dims == [5, 5, 5, 2]
         assert len(model.sem_schema["features"]) == 7
         assert model.sem_schema["actions"]["heads"] == ["dz", "dx", "dy", "stop"]
+    elif variant == "per_group_channels":
+        assert model.sem_schema["columns"] == [
+            "z", "x", "y",
+            "absolute.value.steer_lmin_s2", "absolute.valid.steer_lmin_s2",
+            "first.value.polar_total", "first.value.qx", "first.value.qy",
+            "first.valid.polar_total", "first.valid.qx", "first.valid.qy",
+            "previous.value.gradient_energy", "previous.value.qx", "previous.value.qy",
+            "previous.valid.gradient_energy", "previous.valid.qx", "previous.valid.qy",
+        ]
     else:
         expected_actions = 13 if cfg.actions["mode"] == "axis" else 125
         assert len(model.sem_schema["actions"]) == expected_actions

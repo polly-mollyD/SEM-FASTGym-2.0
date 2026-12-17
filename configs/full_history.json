@@ -94,15 +94,32 @@
         "epsilon": 1e-12
       }]
     },
+    "per_group_channels": {
+      "features": [{
+        "name": "registry",
+        "groups": [
+          {"name": "U01", "channels": ["absolute"]},
+          {"name": "U02", "channels": ["first"]},
+          {"name": "T01", "channels": ["previous"]},
+          {"name": "T06", "channels": ["first", "previous"]}
+        ]
+      }]
+    },
     "upstream_joint": {
       "features": [{"name": "upstream"}],
       "actions": {"mode": "joint", "limit": 2}
     },
     "absolute_only": {
-      "memory": {"channels": ["absolute"]}
+      "features": [{
+        "name": "registry",
+        "groups": [{"name": "U01", "channels": ["absolute"]}]
+      }]
     },
     "relative_only": {
-      "memory": {"channels": ["first", "previous"]}
+      "features": [{
+        "name": "registry",
+        "groups": [{"name": "U01", "channels": ["first", "previous"]}]
+      }]
     },
     "spectral": {
       "spectral_fit": {"references": ["first", "previous"], "low": 0.025, "high": 0.3}

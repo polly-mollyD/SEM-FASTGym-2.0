@@ -180,12 +180,53 @@ class FeatureExtractor:
 
     def __init__(self, groups: list[dict], cache_size: int = 0):
         self.groups = []
+        self.feature_groups = []
+        self.channels_by_group = {}
         for spec in groups:
             options = dict(spec)
             name = options.pop("name")
+            channels = options.pop("channels", None)
             if name not in GROUPS:
                 raise ValueError(f"Unknown feature group {name!r}, choose from {list(GROUPS)}")
-            self.groups.append(GROUPS[name](**options))
+            if name == "registry":
+                registry_groups = options.get("groups", [])
+                parsed_groups = []
+                group_channels = {}
+                for registry_group in registry_groups:
+                    if isinstance(registry_group, str):
+                        group_name = registry_group
+                        group_selection = channels
+                    elif isinstance(registry_group, dict):
+                        if set(registry_group) - {"name", "channels"} or "name" not in registry_group:
+                            raise ValueError(
+                                "Registry groups require a name and optional channels"
+                            )
+                        group_name = registry_group["name"]
+                        group_selection = registry_group.get("channels", channels)
+                    else:
+                        raise ValueError(
+                            "Registry groups must be names or objects with name and channels"
+                        )
+                    parsed_groups.append(group_name)
+                    if group_selection is not None:
+                        group_channels[group_name] = group_selection
+                options["groups"] = parsed_groups
+            group = GROUPS[name](**options)
+            self.groups.append(group)
+            if isinstance(group, Registry):
+                feature_groups = [
+                    scalar.group for scalar in group.extractor.schema.scalars
+                ]
+            else:
+                feature_groups = [name] * len(group.names)
+            self.feature_groups.extend(feature_groups)
+            for feature_group in set(feature_groups):
+                group_selection = (
+                    group_channels.get(feature_group, channels)
+                    if isinstance(group, Registry) else channels
+                )
+                if group_selection is not None:
+                    self.channels_by_group[feature_group] = group_selection
         self.names = tuple(n for group in self.groups for n in group.names)
         if not self.names or len(set(self.names)) != len(self.names):
             raise ValueError("Enable at least one group with unique feature names")

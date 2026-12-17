@@ -71,7 +71,10 @@ def describe(cfg, env, model, meta):
         content.append(f"FFT power, bands {polar.edges.tolist()} cycles/px, "
                        f"{polar.sectors} axial sectors, Hann={polar.window}")
     paired = obs.paired
-    differences = [c for c in memory.channels if c != "absolute"]
+    differences = list(dict.fromkeys(
+        channel for channels in memory.feature_channels for channel in channels
+        if channel != "absolute"
+    ))
     if paired:
         differences.append("log amplitude covariance with gain, no registration, Huber, "
                            f"{paired.references}, [{paired.low},{paired.high}) cycles/px, "
@@ -90,8 +93,8 @@ def describe(cfg, env, model, meta):
         quality_features=" | ".join(quality) or "None",
         structural_features=" | ".join(content) or "None",
         differential_features=" | ".join(differences) or "None",
-        normalization=f"{memory.channels}, log(max(q,0)+floor) for nonnegative, linear signed, "
-                      f"within-episode differences, no global fit. {cfg.memory}",
+        normalization=f"{memory.group_channels}, log(max(q,0)+floor) for nonnegative, linear "
+                      f"signed, within-episode differences, no global fit. {cfg.memory}",
         feature_dims=f"{len(features.names)} per image, {history_shape[1]} per row, "
                      f"history {history_shape}, mask/current {cfg.max_steps} each, "
                      f"budget 1, embedding {encoder.features_dim}",

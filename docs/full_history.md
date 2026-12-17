@@ -87,7 +87,6 @@ To override `training.ppo` inside a variant, provide the full PPO options there.
 | `relative_only` | Use only first-frame and previous-frame changes |
 | `spectral` | Append paired covariance fits to the default observations |
 | `attention` | Replace the shared MLP encoder with two-head cross-attention |
-| `gru` | Encode the chronological acquired-image history with a GRU |
 
 For example, compare `upstream_axis` and `upstream_joint` with the same training seed
 to compare action sets, then compare the default with `registry_features` to compare
