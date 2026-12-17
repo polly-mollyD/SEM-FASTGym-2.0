@@ -1,6 +1,7 @@
 """Inference on an already reset simulator. No Gym rewards or hidden state access."""
 
 from functools import partial
+from hashlib import sha256
 from time import perf_counter
 
 import numpy as np
@@ -36,14 +37,22 @@ class Controller:
         return sim.result
 
     def run(self, episode):
-        memory = self.observer.memory
-        if memory.max_steps != episode.max_steps:
+        self.reset(episode)
+        while not episode.done:
+            action, features = self.decide(episode)
+            episode.apply(action, features)
+
+    def reset(self, episode):
+        if self.observer.memory.max_steps != episode.max_steps:
             raise ValueError("The controller budget must match the simulator's max_steps")
         self.observer.reset()
-        while not episode.done:
-            observation = self.observer.acquire(episode.image, episode.position)
-            action = self.policy.predict(observation)
-            episode.apply(action, memory.records[-1].features.values)
+
+    def decide(self, episode):
+        observation = self.observer.acquire(episode.image, episode.position)
+        return self.policy.predict(observation), self.observer.memory.records[-1].features.values
+
+    def measure(self, image):
+        return self.observer.extractor.extract(image).values
 
 
 class Episode:
@@ -107,27 +116,47 @@ class Episode:
 class OnnxReference:
     """Use the authors' deployment code for ROI, features, history, logits and moves."""
 
-    def __init__(self):
+    def __init__(self, bundle=None):
         from scripts import afas_rl_v2
 
         self.backend = afas_rl_v2
-        self.policy = afas_rl_v2.RLPolicy()
+        self.policy = afas_rl_v2.RLPolicy(bundle)
+        self.feature_cache = {}
         self.table = ActionTable(mode="axis")
+        if self.policy.stop_action != 0 or set(self.policy.moves) != set(range(1, 13)):
+            raise ValueError("Expected an ONNX bundle with full13 actions")
         for idx, (axis, delta) in self.policy.moves.items():
             expected = tuple(delta if a == axis else 0 for a in "ZXY")
             if self.table.decode(idx).delta != expected:
                 raise ValueError("ONNX bundle move mapping differs from full13")
 
     def run(self, episode):
-        builder = self.backend.ObservationBuilder(self.policy.meta)
-        previous = episode.position
+        self.reset(episode)
         while not episode.done:
-            roi = self.backend.prepare_roi(episode.image, self.policy.image_hw)
-            features = self.policy.features(roi)
-            applied = tuple(x - y for x, y in zip(episode.position, previous))
-            obs = builder.build(features, step_delta=applied)
-            previous = episode.position
-            episode.apply(self.table.decode(self.policy.act(obs)), features.tolist())
+            action, features = self.decide(episode)
+            episode.apply(action, features)
+
+    def reset(self, episode):
+        self.builder = self.backend.ObservationBuilder(self.policy.meta)
+        self.previous = episode.position
+
+    def measure(self, image):
+        roi = self.backend.prepare_roi(image, self.policy.image_hw)
+        key = (roi.shape, sha256(np.ascontiguousarray(roi)).digest())
+        values = self.feature_cache.get(key)
+        if values is None:
+            values = tuple(self.policy.features(roi).tolist())
+            if len(self.feature_cache) >= 32768:
+                del self.feature_cache[next(iter(self.feature_cache))]
+            self.feature_cache[key] = values
+        return values
+
+    def decide(self, episode):
+        features = self.measure(episode.image)
+        applied = tuple(x - y for x, y in zip(episode.position, self.previous))
+        obs = self.builder.build(features, step_delta=applied)
+        self.previous = episode.position
+        return self.table.decode(self.policy.act(obs)), features
 
 
 class _IndexedMeasures:

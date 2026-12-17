@@ -1,211 +1,101 @@
 # SEM-FASTGym 2.0
 
-**Full-history PPO for scanning electron microscope autofocus and autostigmation**
+Train and evaluate controllers for scanning electron microscope autofocus and autostigmation. The controller adjusts focus (`Z`) and two stigmators (`X`, `Y`) from image measurements. The simulator scores a success only when the controller explicitly chooses **STOP at the expert setting**.
 
-Microscopy Hackathon 2026 · Active Experimenting
+| Start here | Model input | What you get |
+| --- | --- | --- |
+| [Train your own agent](#train-and-evaluate-your-own-agent) | JSON configuration | A Stable-Baselines3 `model.zip`, periodic checkpoints, and training logs |
+| [Evaluate the pretrained Paper agent](#evaluate-the-pretrained-paper-agent) | Downloaded `policy.onnx` and `deploy_meta.json` | Matched results for the original actor, the actor with Reserve, and optional baselines |
+| [Inspect decisions and learning curves](#inspect-decisions-and-learning-curves) | Evaluation traces or saved checkpoints | Per-step actions, terminal outcomes, success rate, and mean acquisitions |
 
-Our controller adjusts focus (Z) and both stigmators (X, Y) from a sequence of
-micrographs. Each image costs one acquisition, whether the controller changes one
-axis or all three. The goal is to **choose STOP at the expert setting** within a
-limited image budget.
+## Setup
 
-The experiment asks whether the way image features change after a move can help
-the agent infer the direction of the next correction. The agent keeps every
-measurement from the episode. It sees relative positions, image descriptors and
-the remaining budget. The expert position is available only to training rewards
-and evaluation.
-
-[Experiment guide](docs/full_history.md) · [Configuration](configs/full_history.json) ·
-[Implementation and measured checks](docs/upstream_audit.md) · [Original simulator and paper](docs/upstream.md)
-
-## How the controller works
-
-```mermaid
-flowchart LR
-    S[SEMSimulator] -->|One grayscale frame| F[Image features]
-    F --> M[Append to episode memory]
-    M --> N[Normalize against first and previous frames]
-    N --> E[Masked history encoder]
-    E --> P[PPO actor]
-    P -->|Joint Z, X, Y move| S
-    P -->|STOP| R[Score final settings]
-    S -.->|Training only| O[Oracle reward]
-    O -.->|Policy update| P
-```
-
-The default model uses one descriptor per image, U01 (`steer_lmin_s2`).
-The masked MLP processes all acquired rows, a current-row indicator and the
-remaining budget. PPO selects among 13 actions: STOP or a one- or two-step
-move in either direction along one axis.
-
-We use the original [SEM-FASTGym simulator](sem_fastgym/simulator.py) for image
-acquisition and its [benchmark](sem_fastgym/benchmark.py) for scoring.
-Our agent, training loop and evaluation adapters live in [sem_agent/](sem_agent/).
-
-## Quick start
-
-Run from the root of **this repository** with Python 3.11+ and PowerShell.
-If the project environment is already installed, just set
-`$py = ".\.venv\Scripts\python.exe"` and continue with the dataset check.
+Run from the repository root with Python 3.11 or later. These examples use PowerShell. On Linux or macOS, use `python3 -m venv .venv` and `.venv/bin/python`.
 
 ```powershell
 py -3.11 -m venv .venv
 $py = ".\.venv\Scripts\python.exe"
-& $py -m pip install -e ".[agent,test]"
-```
-
-The [SEM-FASTGym V1.0 dataset](https://doi.org/10.5281/zenodo.25042491) contains
-25,346 micrographs in 40 volumes. Download it once into `data/sem_fastgym_v1/`.
-The data directory is independent of the Python environment. If the dataset is
-already elsewhere, set `dataset_root` in the config and skip the download.
-
-```powershell
+& $py -m pip install -e ".[agent,deploy,test]"
 if (-not (Test-Path data/sem_fastgym_v1/volumes.csv)) {
     & $py scripts/download_dataset.py
 }
-& $py -m pytest -q -rs
 ```
 
-### Verify training and evaluation
+[SEM-FASTGym V1.0](https://doi.org/10.5281/zenodo.25042491) contains 25,346 micrographs in 40 volumes. The downloader checks the archive and keeps data outside the Python environment. If the dataset is already stored elsewhere, set `dataset_root` in your JSON or pass `--dataset-root` to training and single-model evaluation. Use `scripts/download_dataset.py --local-zip <path>` if you already have the archive.
 
-This short run makes two PPO updates, saves a checkpoint and evaluates it against
-the authors' ONNX policy and hill climbing on the same 16 starts.
+## Train and evaluate your own agent
+
+Start with [configs/full_history.json](configs/full_history.json). Its default configuration trains PPO on CPU with one unsigned image descriptor, all acquired measurements in episode history, a masked MLP, and 13 actions. Fold 0 contains 32 training volumes and eight validation volumes. Use a fresh directory for each run and evaluation.
 
 ```powershell
-& $py -m sem_agent.train --timesteps 512 --output outputs/check
-& $py -m sem_agent.evaluate --model outputs/check/model.zip --starts-per-volume 2 --output outputs/check/eval
+& $py -m sem_agent.train --config configs/full_history.json --seed 0 --output outputs/my_run
+& $py -m sem_agent.evaluate --model outputs/my_run/model.zip --reserve --baselines hill_climb --output outputs/my_run/eval
 ```
 
-### Current status
+`--model` selects the saved weights. `--output` selects where to write the report. The evaluation above runs the original `ppo`, `ppo_reserve`, and `hill_climb` on identical starts. Set `"reserve": true` in the JSON's `evaluation` object to enable this comparison by default for checkpoints trained from that config. For an existing checkpoint, use `--reserve` or pass a config with the desired evaluation settings through `--config`. Use `--no-reserve` to turn off a saved setting. Training always updates the PPO policy itself.
 
-The pipeline runs on real data. In our 512-transition check
-the default agent left the permitted area on all 16 starts. The checkpoint is useful
-for testing the pipeline. Longer training and matched held-out experiments are
-still needed to evaluate policy quality. See the [run report](docs/upstream_audit.md).
+**Reserve** runs at evaluation time. It checks nearby coordinates when the policy proposes STOP and returns to the best measured setting when another move would leave too little budget for the return. Its moves count against the same budget. For `sem_agent` PPO it requires axis actions with limit 2 and unsigned image features. Its ranking uses the sum of their log values.
 
-### Run a configured experiment
-
-```powershell
-& $py -m sem_agent.train --config configs/full_history.json --seed 0 --output outputs/primary
-& $py -m sem_agent.evaluate --model outputs/primary/model.zip --output outputs/primary/validation
-```
-
-Use a fresh output directory for each run. Default settings use a CPU, 32,768
-training transitions, 25 images per episode and official fold 0 with 32 training
-volumes and 8 validation volumes. The split holds out volumes. The released
-manifest does not identify which volumes share a specimen.
-
-| File in the run directory | What to inspect |
+| Change | JSON field or command |
 | --- | --- |
-| `config.json`, `schema.json` | Resolved volumes, module options, feature columns and action IDs |
-| `progress.csv`, `training.json` | Reward components, outcomes, optimizer diagnostics, versions and elapsed time |
-| `model.zip`, `checkpoints/` | Final policy and intermediate checkpoints with embedded config and schema |
-| `validation/summary.csv`, `validation/summary.json` | Exact and macro success, failure distance, acquisition counts and timing |
-| `validation/scenarios.json`, `validation/ppo.json` | Matched starts, episode outcomes and example trajectories |
+| Training budget and checkpoint spacing | `training.total_timesteps`, `training.checkpoint_interval` or the training CLI's `--timesteps` |
+| Observations, encoder and movements | `features`, `memory`, `encoder`, `actions`, or a named `--variant` |
+| PPO hyperparameters and training reward | `training.ppo`, `training.head`, `reward` |
+| Held-out split, repeatable starts and traces | `evaluation.split`, `evaluation.seed`, `evaluation.starts_per_volume`, `evaluation.trace_episodes` |
+| Classical comparisons | `--baselines hill_climb coordinate_sweep` or `evaluation.baselines` |
 
-## Team experiment logging
+For a quick pipeline check, add `--timesteps 512` to training and `--starts-per-volume 2` to evaluation. Read the [configuration reference](docs/full_history_config_reference.md) for all fields and [the experiment guide](docs/full_history.md) for variants such as `baseline_config` (`plain47`), `attention17`, and `upstream_joint`. The paper-style trainer is documented in [the upstream workflow](docs/upstream.md) and uses [scripts/train_agent.py](scripts/train_agent.py) with its own JSON schema.
 
-Give Codex the owner, hypothesis, output directory and agreed primary evaluation.
-For example, “Log outputs/run17 for Alex. We tested whether axis moves reduce exits.
-Use validation as the primary evaluation.” Share the run folder if another teammate
-is handling publication. Codex needs access to the files in the current session.
+## Evaluate the pretrained Paper agent
 
-```powershell
-& $py -m sem_agent.train --variant upstream_axis --owner Alex --hypothesis "Axis moves reduce exits" --output outputs/run17
-& $py -m sem_agent.evaluate --model outputs/run17/model.zip --split val --primary --output outputs/run17/validation
-```
-
-Training saves a local `tracker.json` with a fresh UUID, resolved model details,
-UTC timestamps and measured PPO counters. Keep it with the artifacts. A new
-seed or retraining needs a new directory. Completed means training finished.
-Only one successful `--primary` attachment is allowed per UUID. Omit the flag for
-extra evaluations. The original benchmark output is in `ppo.benchmark.json`.
-
-Shared runs live in [experiments/](experiments/) as one JSON file per training
-UUID. After each experiment, the agent assembles the record from local artifacts,
-validates it and publishes it through Git when authorized. See the
-[recording instructions](record_experiment_data.md) and
-[example run](experiments/attention17-seed0.json).
-
-## Seven-feature PPO with cross-attention
-
-Run the `attention17` variant with a fresh output directory for each experiment.
+Download `paper_s0_fold0_1300k.zip` from the [original Paper release](https://github.com/polly-mollyD/SEM-FASTGym-2.0/releases/tag/paper-s0-fold0-1300k) and save it under `outputs/`. Alternatively, the [Paper + Reserve release](https://github.com/polly-mollyD/SEM-FASTGym-2.0/releases/tag/paper-s0-fold0-1300k-reserve) includes the ONNX actor, evaluation code, and instructions for running from an extracted archive.
 
 ```powershell
-& $py -m sem_agent.train --variant attention17 --timesteps 8192 --seed 0 --output outputs/attention17-seed0
-& $py -m sem_agent.evaluate --model outputs/attention17-seed0/model.zip --primary --output outputs/attention17-seed0/validation
+Expand-Archive outputs/paper_s0_fold0_1300k.zip -DestinationPath outputs/paper_bundle
+$paper = "outputs/paper_bundle/pretrained/paper_s0_fold0"
+& $py -m sem_agent.evaluate --paper-onnx $paper --reserve --baselines hill_climb coordinate_sweep --output outputs/paper_eval
 ```
 
-The upstream group supplies `steer_lmin_s2` and `polar_total`. The tensor group
-adds `lambda_min`, `lambda_max`, `anisotropy`, `axial_cos` and `axial_sin`.
-Each row contains relative Z/X/Y, the seven transformed measurements, changes
-from the first and previous images, and validity flags by default. Set
-`memory.validity_flags` to `false` in the config to omit those columns; invalid
-measurements still contribute zero values. The current row queries all earlier
-acquisitions. The MLP receives the 64-value attention result (zeros on reset),
-the current 45-value row by default and the remaining budget.
+The evaluator loads these pretrained weights through `--paper-onnx`, then uses the same simulator and reporting as `--model`. The summary contains `paper_onnx`, `paper_onnx_reserve`, and the selected baselines. Omit `--reserve` for the original actor alone, or use `--baselines` with no names to evaluate only the Paper controllers. With no config override, Paper uses fold 0, seed 17, 64 starts per validation volume, a 50-frame budget, and a two-step synthetic margin.
 
-PPO samples four categorical heads. Each of Z, X and Y chooses a delta from
-−2 through +2. The fourth head chooses acquire or STOP. STOP ignores all
-deltas. Acquiring with three zero deltas spends one image at the same position.
-Evaluation selects each head's most likely value.
+The checkpoint was exported after 1.3 million training timesteps. It uses two image features, a 47-value trajectory representation, hidden layers `[64, 64, 32]` with tanh, and the 13 axis actions. Reserve uses the same ONNX weights. [Paper training configuration](configs/cv5_fold0_paper.json) · [Original checkpoint release](https://github.com/polly-mollyD/SEM-FASTGym-2.0/releases/tag/paper-s0-fold0-1300k)
 
-In [the configuration](configs/full_history.json), edit `training.head` for the
-actor and critic hidden layers, `training.ppo.learning_rate` for the optimizer,
-`reward` for the baseline oracle coefficients and `training.total_timesteps` for
-the training budget. The CLI flag `--timesteps` overrides that budget. PPO
-finishes whole rollouts. Use `tracker.json` for actual counters, `progress.csv`
-for training curves and `validation/summary.csv` for matched comparisons.
-Keep the same split, seed, scenario manifest and budget across evaluations.
+| Controller | Exact STOP on 512 matched starts | Mean acquisitions on those starts | Exact STOP on all 4,288 starts on those volumes |
+| --- | ---: | ---: | ---: |
+| Paper ONNX | 435/512 (84.96%) | 22.92 | 3,682/4,288 (85.87%) |
+| Paper ONNX + Reserve | 504/512 (98.44%) | 26.18 | 4,134/4,288 (96.41%) |
 
-## Change an experiment
+The 512-start evaluation was reproduced through `sem_agent.evaluate`. The exhaustive column comes from the companion evaluation report. The original checkpoint was selected from seven runs on these validation volumes. Reserve was designed after reviewing the 512 scenarios. The exhaustive evaluation tests additional starting coordinates on the same volumes. These measurements establish simulator performance on fold 0. Generalization to new specimens and live microscope performance remain unverified.
 
-Edit [configs/full_history.json](configs/full_history.json) or select a named
-variant. For example, this command trains the same controller with only the
-two original descriptors.
+## Inspect decisions and learning curves
+
+Open `summary.csv` for exact and macro success and mean acquisition counts. Open `scenarios.json` for the ordered start manifest, and `<controller>.csv` for each episode's start, final position, and outcome. `<controller>.json` also contains the configured example traces with requested actions, applied moves and budget. For example, after running the Paper evaluation above:
 
 ```powershell
-& $py -m sem_agent.train --variant upstream_joint --output outputs/upstream_joint
-& $py -m sem_agent.evaluate --model outputs/upstream_joint/model.zip --output outputs/upstream_joint/validation
+$result = Get-Content outputs/paper_eval/paper_onnx_reserve.json -Raw | ConvertFrom-Json
+$result.episodes[0] | Select-Object volume_id, start_offset, final_offset, outcome, steps
+$result.traces[0] | ConvertTo-Json -Depth 6
 ```
 
-| To investigate | Compare |
-| --- | --- |
-| Joint moves versus one axis at a time | `upstream_joint` and `upstream_axis` |
-| Registered U/T/F research feature bank | Default and `registry_features` |
-| Within-episode changes | Default, `absolute_only` and `relative_only` |
-| Paired Gaussian blur estimates | Default and `spectral` |
-| Cross-attention over previous measurements | Default and `attention` |
+Trace positions are relative to the episode's starting coordinate. Episode starts and final positions are expressed relative to the expert setting. The initial image costs one acquisition. STOP costs none. A move beyond the synthetic margin yields `left_area`, an exhausted acquisition budget yields `truncated`, and an explicit STOP away from the expert position yields `wrong_stop`.
 
-The `features` list controls descriptor groups and their order. Adding or removing
-a group automatically changes the observation layout and network input width.
-The [experiment guide](docs/full_history.md) shows how to define a variant,
-register a feature group, supply your own split, load a model and run inference.
+Use the checkpoint script to plot success and mean steps against training timesteps. PPO mode reads `checkpoints/ppo_<timesteps>_steps.zip` from the run directory and normally evaluates both train and validation. This example matches the default training configuration's checkpoint interval:
 
-## Episode rules
+```powershell
+& $py scripts/evaluate_checkpoints.py --run-dir outputs/my_run --max-timestep 32768 --interval 8192 --starts-per-volume 8 --reserve
+& $py scripts/evaluate_checkpoints.py --run-dir outputs/paper_curve --max-timestep 1300000 --interval 50000 --split val --reserve --paper-onnx "1300000=$paper"
+```
 
-The initial frame costs one image. STOP costs none and is still available at the
-last frame. Another move after the budget produces `truncated`. Reaching the
-optimum alone does not end an episode.
+The script saves `checkpoint_evaluation.csv`, PNG and PDF charts, and individual benchmark artifacts. Repeat `--paper-onnx TIMESTEP=DIR` for every ONNX checkpoint you have. The Paper release provides the 1.3M export. Earlier points, including step 0, are marked missing until you supply their corresponding bundles. Comparing controllers requires identical starts, simulator margin, and acquisition budget. The upstream `onnx_all40` policy was trained on all 40 volumes and serves as an in-domain reference.
 
-| `open_world_margin` | What happens at a recorded boundary |
-| --- | --- |
-| `2` (default) | The simulator synthesizes two extra layers. A move beyond them ends the episode with `left_area`. |
-| `0` | The first move outside the recorded volume ends the episode. |
-| `null` | Coordinates are clamped to the recorded range. The image counts even if the position stays unchanged. |
+## Experiment records and development
 
-An out-of-area attempt increases the official step count and returns the previous
-image. Our history skips that stale frame. Reports include both official steps
-and genuine acquisitions.
+```powershell
+& $py -m sem_agent.train --config configs/full_history.json --owner Alex --hypothesis "A masked history policy improves exact STOP" --output outputs/team_run
+& $py -m sem_agent.evaluate --model outputs/team_run/model.zip --primary --reserve --output outputs/team_run/validation
+& $py -m pytest -q
+```
 
-## Attribution
+Training records the resolved config, schema, run UUID, provenance, PPO counters and progress. `--primary` attaches the agreed evaluation of a completed run once and uses the base `ppo` metrics in the tracker. The Reserve results remain available in the same report. Follow [experiment recording](record_experiment_data.md) when adding a shared JSON to [experiments/](experiments/).
 
-This project builds on [SEM-FASTGym by Zhang et al.](https://github.com/zzy-kevin/SEM-FASTGym).
-The simulator, dataset tooling, original baselines and all-40 ONNX model come
-from the authors. That model saw every released volume during training and serves
-as an in-domain reference. The [original documentation](docs/upstream.md) contains
-the paper reproduction workflow.
-
-Code is covered by the [MIT license](LICENSE). The dataset is distributed under
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See [CITATION.cff](CITATION.cff)
-and the [dataset DOI](https://doi.org/10.5281/zenodo.25042491) for attribution.
+[sem_agent/](sem_agent/) contains the configurable policy and controller adapters. The [simulator](sem_fastgym/simulator.py) and [benchmark](sem_fastgym/benchmark.py) implement acquisition and scoring. This project builds on [SEM-FASTGym by Zhang et al.](https://github.com/zzy-kevin/SEM-FASTGym). See [CITATION.cff](CITATION.cff), [the MIT license](LICENSE), and the [CC BY 4.0 dataset](https://doi.org/10.5281/zenodo.25042491).
