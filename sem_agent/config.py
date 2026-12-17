@@ -81,6 +81,8 @@ class Experiment:
     def from_dict(cls, data: dict, variant: str | None = None):
         params = dict(data)
         variants = params.pop("variants", {})
+        if variant == "plain47" and variant not in variants and "baseline_config" in variants:
+            variant = "baseline_config"
         if variant is not None:
             if variant not in variants:
                 raise ValueError(f"Unknown variant {variant!r}, choose from {list(variants)}")

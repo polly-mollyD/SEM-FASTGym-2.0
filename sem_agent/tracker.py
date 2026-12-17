@@ -9,7 +9,7 @@ import math
 import platform
 import subprocess
 from statistics import mean
-from time import perf_counter
+from time import perf_counter, sleep
 from uuid import uuid4
 
 from .config import write_json
@@ -32,9 +32,19 @@ def utc():
 def save(path, row):
     if set(row) - (HEADERS.keys() - FORMULAS):
         raise ValueError("Unknown or formula field in tracker")
-    tmp = path.with_suffix(".tmp")
-    write_json(tmp, row)
-    tmp.replace(path)
+    tmp = path.with_suffix(f".{uuid4().hex}.tmp")
+    try:
+        write_json(tmp, row)
+        for attempt in range(8):
+            try:
+                tmp.replace(path)
+                return
+            except PermissionError as error:
+                if getattr(error, "winerror", None) not in (5, 32, 33) or attempt == 7:
+                    raise
+                sleep(min(0.05 * 2**attempt, 1))
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def describe(cfg, env, model, meta):

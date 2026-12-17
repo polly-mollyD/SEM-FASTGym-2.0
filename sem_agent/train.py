@@ -3,7 +3,9 @@
 import argparse
 import hashlib
 import platform
+import re
 from dataclasses import asdict, replace
+from datetime import datetime
 from importlib.metadata import version
 from pathlib import Path
 from time import perf_counter
@@ -67,9 +69,31 @@ def provenance(cfg):
     }
 
 
-def train(cfg: Experiment, output: Path, *, owner=None, hypothesis=None):
+def create_run_directory(root: Path) -> Path:
+    root.mkdir(parents=True, exist_ok=True)
+    highest = 0
+    for path in root.iterdir():
+        match = re.fullmatch(r"RUN_([0-9]+)_[0-9]{8}_[0-9]{6}", path.name)
+        if match and path.is_dir():
+            highest = max(highest, int(match[1]))
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    while True:
+        highest += 1
+        path = root / f"RUN_{highest:03d}_{stamp}"
+        try:
+            path.mkdir()
+            return path
+        except FileExistsError:
+            continue
+
+
+def train(cfg: Experiment, output: Path | None = None, *, owner=None, hypothesis=None):
     settings = cfg.training
-    output.mkdir(parents=True, exist_ok=False)
+    if output is None:
+        output = create_run_directory(Path("outputs"))
+    else:
+        output.mkdir(parents=True, exist_ok=False)
+    print(f"Run directory: {output}", flush=True)
     run = RunLog(output, owner, hypothesis, cfg)
     model = env = None
     try:
@@ -114,7 +138,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     parser.add_argument("--variant", help="Named overrides in the config's variants object")
-    parser.add_argument("--output", type=Path, required=True, help="New run directory")
+    parser.add_argument("--output", type=Path, help="New run directory (default: outputs/RUN_NNN_YYYYMMDD_HHMMSS)")
     parser.add_argument("--dataset-root", type=str)
     parser.add_argument("--timesteps", type=int, help="SB3 rounds up to a complete rollout")
     parser.add_argument("--seed", type=int)

@@ -57,12 +57,27 @@
       "actions": {"mode": "factorized", "limit": 2},
       "encoder": {"name": "past_attention", "width": 64, "heads": 2}
     },
+    "baseline_config": {
+      "features": [{"name": "upstream"}],
+      "memory": {"channels": ["absolute"]},
+      "encoder": {
+        "name": "baseline_config",
+        "mean": [3.8135947860918633, 16.52465363638723],
+        "std": [1.0099089739432956, 0.5469574739807955]
+      },
+      "actions": {"mode": "axis", "limit": 2},
+      "training": {"head": [64, 64, 32]}
+    },
     "upstream_axis": {
       "features": [{"name": "upstream"}],
       "actions": {"mode": "axis", "limit": 2}
     },
     "u01_axis": {
       "features": [{"name": "registry", "groups": ["U01"]}],
+      "actions": {"mode": "axis", "limit": 2}
+    },
+    "u01_u02_axis": {
+      "features": [{"name": "registry", "groups": ["U01", "U02"]}],
       "actions": {"mode": "axis", "limit": 2}
     },
     "registry_features": {
