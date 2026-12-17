@@ -153,9 +153,9 @@ The **Base value** column describes what is active without a variant. The
 | `memory` | Omitted; all channels and validity flags on | Optional default channels, flags, log epsilon, and per-feature floors; see [Memory](#memory-and-validity-flags). |
 | `actions` | `axis`, limit `2` | `joint`, `axis`, or `factorized`; see [Actions](#actions). |
 | `reward` | Values shown in the JSON above | Nine non-negative coefficients; see [Reward](#reward). |
-| `encoder` | `masked_mlp`, width `64` | `masked_mlp`, `cross_attention`, or `past_attention`; see [Encoder](#encoder). |
+| `encoder` | `masked_mlp`, width `64` | `masked_mlp`, `cross_attention`, `past_attention`, `plain47`, or `baseline_config` (`plain47` alias); see [Encoder](#encoder). |
 | `training` | Values shown in the JSON above | Training fields and PPO kwargs; see [Training and PPO](#training-and-ppo). |
-| `evaluation` | `val`, 8 starts/volume, both baselines | Evaluation fields; see [Evaluation](#evaluation). |
+| `evaluation` | `val`, 8 starts/volume, `onnx_all40` + `hill_climb` | Evaluation fields; see [Evaluation](#evaluation). |
 | `variants` | Catalogue of named alternatives | No variant is active unless selected; see [Built-in variants](#built-in-variants-and-merge-rules). |
 
 ## Dataset and split
@@ -180,8 +180,10 @@ Two formats are supported:
 |---|---|---|
 | Fold file | `{"file":"configs/folds_cv5.json","fold":0}` | The object must contain exactly `file` and `fold`. The current fold file uses fold IDs `0` through `4`. |
 | Explicit volume lists | `{"train":["vol_01"],"val":["vol_02"]}` | `train` and `val` must be non-empty lists of strings. `test` is optional. |
+| Final fit on all selected volumes | `{"train":["vol_01","vol_02"]}` with `evaluation.split` set to `"train"` | A train-only split is accepted only when evaluation explicitly selects `train`. This evaluates on training data (in-domain), not a held-out split. |
 
-Volume IDs must not repeat within a list or overlap between splits.
+Volume IDs must not repeat within a list or overlap between configured splits.
+Every configured `evaluation.split` must name one of those splits.
 
 ### `max_steps`
 
@@ -493,30 +495,38 @@ probabilities.
 
 ## Encoder
 
-### Available encoders
+### Available encoder names
+
+`encoder.name` accepts exactly five strings. They select four implementations:
+`plain47` and `baseline_config` are two names for the same `Plain47` class.
 
 | `encoder.name` | Behavior | Output width |
 |---|---|---|
-| `"masked_mlp"` | Flattens fixed history, mask, current, and budget into an MLP. | `width` |
-| `"cross_attention"` | Uses `current + budget` as a query to all real history rows, including the current row. | `width` |
-| `"past_attention"` | Uses current as a query to previous rows only, then passes context, current, and budget to the policy. | `width + memory row width + 1` |
-| `"plain47"` or `"baseline_config"` | Deterministically builds the authors' 47-D plain-trajectory observation from U01/U02 values, visited neighbors, and recent history. It has no learnable encoder weights; PPO trains the actor/critic that consume its output. | `47` |
+| `"masked_mlp"` | Flattens the masked history, row mask, current-row marker, and budget, then projects them through an MLP. | `width` |
+| `"cross_attention"` | Uses the current-row embedding and budget to query all valid history rows, including the current row; combines that context with the current embedding and mean history embedding. | `width` |
+| `"past_attention"` | Uses the current row to query only earlier valid rows, then concatenates the attended context, current row, and budget. | `width + memory row width + 1` |
+| `"plain47"` or `"baseline_config"` | Builds the authors' deterministic 47-value plain-trajectory representation from absolute U01/U02 values, visited neighbors, and recent history. PPO trains its actor/critic on this representation; this encoder itself has no learnable weights. | `47` |
 
-`plain47` requires the feature extractor to produce exactly
-`steer_lmin_s2`, then `polar_total` (normally `{"name": "upstream"}`), with
-the absolute channel available first. It also requires `mean` and `std` arrays
-of length two in `encoder`; both standard deviations must be positive.
-The observation builder rejects incompatible features or memory channels, so
-changing only `encoder.name` in a config such as `sergeis_config.json` is not
-enough.
+### Encoder-specific options and requirements
 
-The `"plain47"` and `"baseline_config"` encoder names are aliases. In this
-file's variant catalogue, the preset is named `baseline_config`; the CLI also
-accepts `--variant plain47` as an alias for that preset.
+| Encoder name | Options | Requirements |
+|---|---|---|
+| `masked_mlp` | `width`: positive integer; default `64`. | None beyond a valid observation space. |
+| `cross_attention` | `width`: default `64`; `heads`: positive integer, default `2`. | `width` must be divisible by `heads`. |
+| `past_attention` | `width`: default `64`; `heads`: positive integer, default `2`. | `width` must be divisible by `heads`. |
+| `plain47` / `baseline_config` | `mean`: two numbers; `std`: two positive numbers. | Features must be ordered as `steer_lmin_s2`, then `polar_total` (normally `{"name": "upstream"}`). The absolute channel must be present first. Do not set `width` or `heads`. |
 
-`width` is a positive integer; base value `64`. For attention encoders, `width`
-must be divisible by `heads`. `heads` is a positive integer, default `2`;
-`masked_mlp` uses only `width`.
+For attention encoders, `width` is the embedding size and must be divisible
+by `heads`. `masked_mlp` uses `width` only. The `plain47` normalization arrays
+must each have length two; the standard deviations must be positive.
+Incompatible plain47 features or memory channels are rejected when creating
+the observation builder. Changing only `encoder.name` is therefore not enough.
+
+The names `"plain47"` and `"baseline_config"` select the same encoder. In
+`configs/full_history.json`, `baseline_config` is also the name of the
+ready-to-use **variant preset**; `--variant plain47` is accepted as an alias
+for that preset. A preset name and an `encoder.name` are separate config
+fields, even when they share the same spelling.
 
 Example:
 
@@ -527,7 +537,15 @@ Example:
 For `width=64`, `past_attention` outputs 74 values with the base memory row
 width of 9, and 110 values with `attention17`'s memory row width of 45.
 
-Example `plain47` settings (these fields must be used together):
+To use the built-in author-style setup, select its preset:
+
+```powershell
+.\.venv\Scripts\python.exe -m sem_agent.train --config configs/full_history.json --variant baseline_config --output outputs/plain47
+```
+
+The CLI also accepts `--variant plain47` as an alias for `--variant
+baseline_config`. To configure the encoder directly instead of selecting that
+preset, provide compatible features and normalization values together:
 
 ```json
 {
@@ -541,8 +559,10 @@ Example `plain47` settings (these fields must be used together):
 }
 ```
 
-These normalization values match the authors' bundled `plain47` policy.
-`plain47` does not use the attention encoder's `width` or `heads` options.
+The example's normalization values match the authors' bundled `plain47`
+policy. This config builds and trains a new PPO policy; it does **not** load
+the authors' pretrained ONNX policy. The ONNX reference is evaluated
+separately as the `onnx_all40` baseline.
 
 ## Training and PPO
 
@@ -625,14 +645,62 @@ environment. SB3 rounds `total_timesteps` up to a complete rollout.
 | Field | Allowed value | Base value |
 |---|---|---|
 | `split` | Configured split name; `"test"`/`"train"` are available only if present in the split config. | `"val"` |
-| `seed` | Integer; evaluation sampler seed. | `0` |
+| `seed` | Integer; evaluation sampler and stochastic-baseline seed. | `0` |
 | `starts_per_volume` | Positive integer or `null`; `null` evaluates all starts. | `8` |
-| `baselines` | Unique names chosen from `"onnx_all40"` and `"hill_climb"`. | `["onnx_all40", "hill_climb"]` |
+| `baselines` | Unique names from the list below. The PPO checkpoint being evaluated is added separately as `ppo`. | `["onnx_all40", "hill_climb"]` |
 | `trace_episodes` | Integer `>= 0`; number of initial episodes to save traces. `0` disables traces. | `2` |
+
+### Available evaluation baselines
+
+The following methods are available by adding their names to
+`evaluation.baselines`. They run alongside the checkpoint on the same sampled
+scenarios and share its `max_steps` acquisition budget.
+
+| Name | Controller |
+|---|---|
+| `onnx_all40` | Authors' pretrained all-40-volume ONNX PPO policy; an in-domain reference, not a held-out result. |
+| `stop_at_start` | Stop at the initial setpoint. |
+| `random_sampling` | Authors' random-sampling sharpness search. |
+| `coordinate_sweep` | Authors' fixed-step coordinate sweep. |
+| `hill_climb` | Authors' greedy sharpness hill climb. |
+| `quadratic_line_search` | Authors' per-axis quadratic line search. |
+| `nelder_mead` | Authors' Nelder–Mead simplex search. |
+| `ong1997` | Authors' FFT-sector autofocus/autostigmation rule. |
+| `beacon` | Authors' BEACON Gaussian-process Bayesian optimization. |
+| `gpr_exploit` | Authors' Gaussian-process exploitation search. |
+
+These author methods use the first parameter set in each method's declared
+parameter grid. No separate per-method config or train-fold parameter search is
+performed. This makes them directly runnable, but their results are not the
+train-tuned results produced by `scripts/run_baselines.py`. `BEACON` and
+`gpr_exploit` require scikit-learn; install the `baselines` extra if needed.
+
+`MAPFoSt` is not a direct-evaluation choice: it requires precomputed
+MAPFoSt tables and fold-specific calibration. `DeepFocus` and the DAgger
+variants require separately trained models. They are therefore not listed
+above. `onnx_all40` is included despite being trained because its pretrained
+weights are already bundled; it was trained on all 40 volumes and should be
+treated as an in-domain reference.
 
 The evaluation CLI can override split, starts-per-volume, baselines, and
 exhaustive mode without editing the JSON. Its `--split` choices are `val` and
 `test`.
+
+For example, to evaluate a saved checkpoint together with the pretrained ONNX
+reference and selected direct baselines, list their names in the checkpoint's
+`evaluation.baselines`:
+
+```json
+{
+  "evaluation": {
+    "split": "val",
+    "seed": 0,
+    "starts_per_volume": 8,
+    "baselines": ["onnx_all40", "hill_climb", "coordinate_sweep"],
+    "trace_episodes": 2
+  }
+}
+```
 
 ## Built-in variants and merge rules
 
@@ -701,7 +769,7 @@ memory settings:
 | `--output PATH` | Required new results directory. |
 | `--dataset-root PATH` | Override `dataset_root`. |
 | `--split {val,test}` | Override `evaluation.split`. |
-| `--baselines [NAME ...]` | Override baselines; available names are `onnx_all40` and `hill_climb`. |
+| `--baselines [NAME ...]` | Override baselines; see [Available evaluation baselines](#available-evaluation-baselines). |
 | `--starts-per-volume INT` | Evaluate this many starts per volume. Mutually exclusive with `--exhaustive`. |
 | `--exhaustive` | Evaluate all available starts. Mutually exclusive with `--starts-per-volume`. |
 

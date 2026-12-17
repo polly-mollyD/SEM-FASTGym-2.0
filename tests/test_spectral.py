@@ -37,8 +37,8 @@ def test_covariance_gain_and_material_cancellation(seed):
 def test_reject_insufficient_signal_and_reset():
     fit = SpectralFit()
     rng = np.random.default_rng(42)
-    texture = rng.integers(0, 256, (96, 128), dtype=np.uint8)
-    for image in (np.ones_like(texture), np.tile(texture[0], (96, 1))):
+    texture = rng.integers(0, 256, (128, 160), dtype=np.uint8)
+    for image in (np.ones_like(texture), np.tile(texture[0], (texture.shape[0], 1))):
         spectrum = fit.spectrum(image)
         assert not fit.compare(spectrum, spectrum).valid
     with pytest.raises(ValueError, match="identical image shapes"):

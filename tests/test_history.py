@@ -1,6 +1,7 @@
 """Feature, normalization and simulator contract tests, independent of PyTorch."""
 
 from dataclasses import replace
+import json
 from pathlib import Path
 
 import cv2
@@ -91,6 +92,59 @@ def test_configuration(cfg, tmp_path):
         HistoryEnv(replace(cfg, dataset_root=str(tmp_path)))
     with pytest.raises(ValueError, match="configured volumes"):
         env.reset(options={"volume_id": "vol_03"})
+
+
+def test_final_fit_split_can_evaluate_on_training_volumes(synthetic_dataset):
+    data = json.loads(Path("configs/full_history.json").read_text(encoding="utf-8"))
+    data["dataset_root"] = str(synthetic_dataset)
+    data["split"] = {"train": ["vol_01", "vol_02", "vol_03"]}
+    data["evaluation"]["split"] = "train"
+
+    cfg = Experiment.from_dict(data)
+    assert cfg.split == {"train": ["vol_01", "vol_02", "vol_03"]}
+    assert cfg.volumes("train") == ["vol_01", "vol_02", "vol_03"]
+    assert cfg.evaluation.split == "train"
+
+    data["evaluation"]["split"] = "val"
+    with pytest.raises(ValueError, match="Evaluation split 'val' is not configured"):
+        Experiment.from_dict(data)
+
+
+@pytest.mark.parametrize(
+    "baseline",
+    [
+        "stop_at_start",
+        "random_sampling",
+        "coordinate_sweep",
+        "hill_climb",
+        "quadratic_line_search",
+        "nelder_mead",
+        "ong1997",
+        "beacon",
+        "gpr_exploit",
+    ],
+)
+def test_author_baselines_run_in_matched_evaluation(cfg, tmp_path, baseline):
+    if baseline in {"beacon", "gpr_exploit"}:
+        pytest.importorskip("sklearn")
+    from sem_agent.evaluate import evaluate
+
+    evaluation = replace(
+        cfg.evaluation,
+        split="val",
+        starts_per_volume=1,
+        baselines=[baseline],
+        trace_episodes=1,
+    )
+    run_cfg = replace(cfg, max_steps=5, open_world_margin=2, evaluation=evaluation)
+    output = tmp_path / baseline
+
+    summary = evaluate(run_cfg, output)
+
+    assert summary[baseline]["n_episodes"] == 1
+    assert summary[baseline]["n_volumes"] == 1
+    assert (output / f"{baseline}.json").is_file()
+    assert (output / "scenarios.json").is_file()
 
 
 def test_variant_selection():
