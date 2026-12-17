@@ -1,6 +1,7 @@
 """Feature, normalization and simulator contract tests, independent of PyTorch."""
 
 from dataclasses import replace
+import json
 from pathlib import Path
 
 import cv2
@@ -91,6 +92,22 @@ def test_configuration(cfg, tmp_path):
         HistoryEnv(replace(cfg, dataset_root=str(tmp_path)))
     with pytest.raises(ValueError, match="configured volumes"):
         env.reset(options={"volume_id": "vol_03"})
+
+
+def test_final_fit_split_can_evaluate_on_training_volumes(synthetic_dataset):
+    data = json.loads(Path("configs/full_history.json").read_text(encoding="utf-8"))
+    data["dataset_root"] = str(synthetic_dataset)
+    data["split"] = {"train": ["vol_01", "vol_02", "vol_03"]}
+    data["evaluation"]["split"] = "train"
+
+    cfg = Experiment.from_dict(data)
+    assert cfg.split == {"train": ["vol_01", "vol_02", "vol_03"]}
+    assert cfg.volumes("train") == ["vol_01", "vol_02", "vol_03"]
+    assert cfg.evaluation.split == "train"
+
+    data["evaluation"]["split"] = "val"
+    with pytest.raises(ValueError, match="Evaluation split 'val' is not configured"):
+        Experiment.from_dict(data)
 
 
 def test_variant_selection():

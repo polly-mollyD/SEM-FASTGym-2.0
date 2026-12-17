@@ -153,7 +153,7 @@ The **Base value** column describes what is active without a variant. The
 | `memory` | Omitted; all channels and validity flags on | Optional default channels, flags, log epsilon, and per-feature floors; see [Memory](#memory-and-validity-flags). |
 | `actions` | `axis`, limit `2` | `joint`, `axis`, or `factorized`; see [Actions](#actions). |
 | `reward` | Values shown in the JSON above | Nine non-negative coefficients; see [Reward](#reward). |
-| `encoder` | `masked_mlp`, width `64` | `masked_mlp`, `cross_attention`, or `past_attention`; see [Encoder](#encoder). |
+| `encoder` | `masked_mlp`, width `64` | `masked_mlp`, `cross_attention`, `past_attention`, `plain47`, or `baseline_config` (`plain47` alias); see [Encoder](#encoder). |
 | `training` | Values shown in the JSON above | Training fields and PPO kwargs; see [Training and PPO](#training-and-ppo). |
 | `evaluation` | `val`, 8 starts/volume, both baselines | Evaluation fields; see [Evaluation](#evaluation). |
 | `variants` | Catalogue of named alternatives | No variant is active unless selected; see [Built-in variants](#built-in-variants-and-merge-rules). |
@@ -180,8 +180,10 @@ Two formats are supported:
 |---|---|---|
 | Fold file | `{"file":"configs/folds_cv5.json","fold":0}` | The object must contain exactly `file` and `fold`. The current fold file uses fold IDs `0` through `4`. |
 | Explicit volume lists | `{"train":["vol_01"],"val":["vol_02"]}` | `train` and `val` must be non-empty lists of strings. `test` is optional. |
+| Final fit on all selected volumes | `{"train":["vol_01","vol_02"]}` with `evaluation.split` set to `"train"` | A train-only split is accepted only when evaluation explicitly selects `train`. This evaluates on training data (in-domain), not a held-out split. |
 
-Volume IDs must not repeat within a list or overlap between splits.
+Volume IDs must not repeat within a list or overlap between configured splits.
+Every configured `evaluation.split` must name one of those splits.
 
 ### `max_steps`
 
@@ -493,30 +495,38 @@ probabilities.
 
 ## Encoder
 
-### Available encoders
+### Available encoder names
+
+`encoder.name` accepts exactly five strings. They select four implementations:
+`plain47` and `baseline_config` are two names for the same `Plain47` class.
 
 | `encoder.name` | Behavior | Output width |
 |---|---|---|
-| `"masked_mlp"` | Flattens fixed history, mask, current, and budget into an MLP. | `width` |
-| `"cross_attention"` | Uses `current + budget` as a query to all real history rows, including the current row. | `width` |
-| `"past_attention"` | Uses current as a query to previous rows only, then passes context, current, and budget to the policy. | `width + memory row width + 1` |
-| `"plain47"` or `"baseline_config"` | Deterministically builds the authors' 47-D plain-trajectory observation from U01/U02 values, visited neighbors, and recent history. It has no learnable encoder weights; PPO trains the actor/critic that consume its output. | `47` |
+| `"masked_mlp"` | Flattens the masked history, row mask, current-row marker, and budget, then projects them through an MLP. | `width` |
+| `"cross_attention"` | Uses the current-row embedding and budget to query all valid history rows, including the current row; combines that context with the current embedding and mean history embedding. | `width` |
+| `"past_attention"` | Uses the current row to query only earlier valid rows, then concatenates the attended context, current row, and budget. | `width + memory row width + 1` |
+| `"plain47"` or `"baseline_config"` | Builds the authors' deterministic 47-value plain-trajectory representation from absolute U01/U02 values, visited neighbors, and recent history. PPO trains its actor/critic on this representation; this encoder itself has no learnable weights. | `47` |
 
-`plain47` requires the feature extractor to produce exactly
-`steer_lmin_s2`, then `polar_total` (normally `{"name": "upstream"}`), with
-the absolute channel available first. It also requires `mean` and `std` arrays
-of length two in `encoder`; both standard deviations must be positive.
-The observation builder rejects incompatible features or memory channels, so
-changing only `encoder.name` in a config such as `sergeis_config.json` is not
-enough.
+### Encoder-specific options and requirements
 
-The `"plain47"` and `"baseline_config"` encoder names are aliases. In this
-file's variant catalogue, the preset is named `baseline_config`; the CLI also
-accepts `--variant plain47` as an alias for that preset.
+| Encoder name | Options | Requirements |
+|---|---|---|
+| `masked_mlp` | `width`: positive integer; default `64`. | None beyond a valid observation space. |
+| `cross_attention` | `width`: default `64`; `heads`: positive integer, default `2`. | `width` must be divisible by `heads`. |
+| `past_attention` | `width`: default `64`; `heads`: positive integer, default `2`. | `width` must be divisible by `heads`. |
+| `plain47` / `baseline_config` | `mean`: two numbers; `std`: two positive numbers. | Features must be ordered as `steer_lmin_s2`, then `polar_total` (normally `{"name": "upstream"}`). The absolute channel must be present first. Do not set `width` or `heads`. |
 
-`width` is a positive integer; base value `64`. For attention encoders, `width`
-must be divisible by `heads`. `heads` is a positive integer, default `2`;
-`masked_mlp` uses only `width`.
+For attention encoders, `width` is the embedding size and must be divisible
+by `heads`. `masked_mlp` uses `width` only. The `plain47` normalization arrays
+must each have length two; the standard deviations must be positive.
+Incompatible plain47 features or memory channels are rejected when creating
+the observation builder. Changing only `encoder.name` is therefore not enough.
+
+The names `"plain47"` and `"baseline_config"` select the same encoder. In
+`configs/full_history.json`, `baseline_config` is also the name of the
+ready-to-use **variant preset**; `--variant plain47` is accepted as an alias
+for that preset. A preset name and an `encoder.name` are separate config
+fields, even when they share the same spelling.
 
 Example:
 
@@ -527,7 +537,15 @@ Example:
 For `width=64`, `past_attention` outputs 74 values with the base memory row
 width of 9, and 110 values with `attention17`'s memory row width of 45.
 
-Example `plain47` settings (these fields must be used together):
+To use the built-in author-style setup, select its preset:
+
+```powershell
+.\.venv\Scripts\python.exe -m sem_agent.train --config configs/full_history.json --variant baseline_config --output outputs/plain47
+```
+
+The CLI also accepts `--variant plain47` as an alias for `--variant
+baseline_config`. To configure the encoder directly instead of selecting that
+preset, provide compatible features and normalization values together:
 
 ```json
 {
@@ -541,8 +559,10 @@ Example `plain47` settings (these fields must be used together):
 }
 ```
 
-These normalization values match the authors' bundled `plain47` policy.
-`plain47` does not use the attention encoder's `width` or `heads` options.
+The example's normalization values match the authors' bundled `plain47`
+policy. This config builds and trains a new PPO policy; it does **not** load
+the authors' pretrained ONNX policy. The ONNX reference is evaluated
+separately as the `onnx_all40` baseline.
 
 ## Training and PPO
 

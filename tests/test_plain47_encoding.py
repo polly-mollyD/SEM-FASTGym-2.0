@@ -8,11 +8,19 @@ torch = pytest.importorskip("torch")
 pytest.importorskip("stable_baselines3")
 pytest.importorskip("onnxruntime")
 
-from scripts.afas_rl_v2 import ObservationBuilder
+from scripts.afas_rl_v2 import ObservationBuilder, fft_polar_features
 from sem_agent.config import Experiment
 from sem_agent.encoders import ENCODERS
-from sem_agent.features import FeatureRecord
+from sem_agent.features import FeatureExtractor, FeatureRecord
 from sem_agent.memory import EpisodeMemory
+
+
+def test_plain47_features_match_authors():
+    meta = json.loads(Path("pretrained/plain47_64_64_32/deploy_meta.json").read_text())
+    image = np.random.default_rng(42).integers(0, 256, (388, 388), dtype=np.uint8)
+    actual = FeatureExtractor([{"name": "upstream"}]).extract(image)
+    expected = fft_polar_features(image, meta["polar"])
+    np.testing.assert_allclose(actual.values, expected, rtol=1e-12, atol=1e-8)
 
 
 @pytest.mark.parametrize("validity_flags", [True, False])

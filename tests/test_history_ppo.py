@@ -18,7 +18,7 @@ torch = pytest.importorskip("torch")
 pytest.importorskip("stable_baselines3")
 
 from sem_agent.encoders import ENCODERS
-from sem_agent.ppo import load_controller
+from sem_agent.ppo import build_model, load_controller
 from sem_agent.train import train
 
 
@@ -134,6 +134,29 @@ def test_past_attention_separates_current_and_padding(experiment):
     torch.testing.assert_close(third[:, 16:-1], batch["history"][:, 1])
     batch["history"][0, 0] = 0
     assert not torch.allclose(third[:, :16], encoder(batch)[:, :16])
+
+
+def test_plain47_build_model_smoke(experiment):
+    selected = Experiment.load(variant="baseline_config")
+    cfg = replace(
+        experiment,
+        max_steps=50,
+        features=selected.features,
+        memory=selected.memory,
+        actions=selected.actions,
+        encoder=selected.encoder,
+        training=selected.training,
+    )
+    env = HistoryEnv(cfg)
+    try:
+        model = build_model(cfg, env)
+        observation, _ = env.reset(seed=0)
+        action, _ = model.predict(observation, deterministic=True)
+        assert model.policy.features_extractor.features_dim == 47
+        assert env.action_space.contains(action)
+    finally:
+        env.close()
+
 
 @pytest.mark.parametrize(
     "variant",

@@ -19,7 +19,7 @@ def write_json(path: Path, data):
     path.write_text(json.dumps(data, indent=2, allow_nan=False) + "\n", encoding="utf-8")
 
 
-def resolve_split(split: dict) -> dict[str, list[str]]:
+def resolve_split(split: dict, *, allow_train_only: bool = False) -> dict[str, list[str]]:
     if "file" in split:
         if set(split) != {"file", "fold"}:
             raise ValueError("A fold split requires exactly file and fold")
@@ -28,7 +28,10 @@ def resolve_split(split: dict) -> dict[str, list[str]]:
         if entry is None:
             raise ValueError(f"Unknown fold {split['fold']}")
         split = {k: v for k, v in entry.items() if k != "fold"}
-    if not {"train", "val"} <= split.keys() <= {"train", "val", "test"}:
+    required = {"train"} if allow_train_only else {"train", "val"}
+    if not required <= split.keys() <= {"train", "val", "test"}:
+        if allow_train_only:
+            raise ValueError("Explicit split requires train and optionally val/test")
         raise ValueError("Explicit split requires train, val and optionally test")
     seen = set()
     for name, ids in split.items():
@@ -104,7 +107,16 @@ class Experiment:
                 else:
                     params[key] = value
             params["variant"] = variant
-        params["split"] = resolve_split(params["split"])
+        evaluation = params.get("evaluation")
+        if not isinstance(evaluation, dict):
+            raise ValueError("evaluation configuration must be an object")
+        evaluation_split = evaluation.get("split")
+        params["split"] = resolve_split(params["split"], allow_train_only=True)
+        if evaluation_split not in params["split"]:
+            raise ValueError(
+                f"Evaluation split {evaluation_split!r} is not configured; "
+                f"available splits are {list(params['split'])}"
+            )
         params["reward"] = OracleRewardConfig(**params["reward"])
         params["training"] = Training(**params["training"])
         params["evaluation"] = Evaluation(**params["evaluation"])
