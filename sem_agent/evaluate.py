@@ -13,7 +13,8 @@ import numpy as np
 from sem_fastgym import evaluate_controller
 
 from .config import DEFAULT_CONFIG, Experiment, write_json
-from .controllers import AUTHOR_BASELINES, BASELINES, Episode
+from .controllers import AUTHOR_BASELINES, BASELINES, Episode, OnnxReference
+from .reserve import Reserve
 from .tracker import git_revision, primary_evaluation
 
 
@@ -66,7 +67,7 @@ def benchmark(controller, cfg: Experiment, output: Path, name: str):
     return result, episodes
 
 
-def evaluate(cfg: Experiment, output: Path, agent=None):
+def evaluate(cfg: Experiment, output: Path, agent=None, *, paper_onnx=None):
     """Use fresh simulators and the identical ordered upstream sampler for each controller."""
     settings = cfg.evaluation
     cfg.volumes(settings.split)
@@ -85,6 +86,13 @@ def evaluate(cfg: Experiment, output: Path, agent=None):
     }
     if agent is not None:
         controllers["ppo"] = agent
+        if settings.reserve:
+            controllers["ppo_reserve"] = Reserve(agent)
+    if paper_onnx is not None:
+        paper = OnnxReference(paper_onnx)
+        controllers["paper_onnx"] = paper
+        if settings.reserve:
+            controllers["paper_onnx_reserve"] = Reserve(paper)
     if not controllers:
         raise ValueError("Supply a model or select at least one baseline")
     output.mkdir(parents=True, exist_ok=False)
@@ -119,12 +127,16 @@ def evaluate(cfg: Experiment, output: Path, agent=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group()
-    source.add_argument("--config", type=Path, default=DEFAULT_CONFIG, help="Baselines only")
     source.add_argument("--model", type=Path, help="Saved PPO zip with embedded configuration")
+    source.add_argument("--paper-onnx", type=Path, help="Directory with policy.onnx and deploy_meta.json")
+    parser.add_argument("--config", type=Path, help="Experiment config; with --model, override evaluation settings only")
     parser.add_argument("--primary", action="store_true", help="Attach this evaluation to the training run")
     parser.add_argument("--output", type=Path, required=True, help="New results directory")
     parser.add_argument("--dataset-root", type=str)
-    parser.add_argument("--split", choices=["val", "test"])
+    parser.add_argument("--split", choices=["train", "val", "test"])
+    parser.add_argument("--seed", type=int, help="Evaluation scenario seed")
+    parser.add_argument("--max-steps", type=int, help="Simulator budget; for ONNX or baselines")
+    parser.add_argument("--reserve", action=argparse.BooleanOptionalAction, default=None)
     parser.add_argument("--baselines", nargs="*", choices=BASELINES)
     starts = parser.add_mutually_exclusive_group()
     starts.add_argument("--starts-per-volume", type=int)
@@ -136,17 +148,28 @@ def main():
     if args.model:
         from .ppo import load_controller
         cfg, controller = load_controller(args.model)
+        if args.config:
+            cfg = replace(cfg, evaluation=Experiment.load(args.config).evaluation)
     else:
-        cfg = Experiment.load(args.config)
+        cfg = paper_config(args.config) if args.paper_onnx else Experiment.load(args.config or DEFAULT_CONFIG)
+    if args.max_steps is not None:
+        if args.model or args.max_steps < 1:
+            parser.error("--max-steps needs a positive budget and cannot override a PPO checkpoint")
+        cfg = replace(cfg, max_steps=args.max_steps)
     if args.dataset_root:
         cfg = replace(cfg, dataset_root=args.dataset_root)
     overrides = {k: v for k, v in vars(args).items()
-                 if k in ("split", "starts_per_volume", "baselines") and v is not None}
+                 if k in ("split", "seed", "starts_per_volume", "baselines", "reserve") and v is not None}
     if args.exhaustive:
         overrides["starts_per_volume"] = None
     cfg = replace(cfg, evaluation=replace(cfg.evaluation, **overrides))
     if not args.model:
-        evaluate(cfg, args.output)
+        artifact = None
+        if args.paper_onnx:
+            artifact = onnx_identity(args.paper_onnx)
+        evaluate(cfg, args.output, paper_onnx=args.paper_onnx)
+        if artifact:
+            write_json(args.output / "checkpoint.json", artifact)
         return
     model = controller.policy.model
     run_id = getattr(model, "sem_run_id", None)
@@ -160,6 +183,22 @@ def main():
             "transitions": model.num_timesteps, "run_id": run_id, "revision": git_revision(),
             "evaluation_seconds": summary["ppo"]["evaluation_seconds"],
         })
+
+
+def paper_config(path=None):
+    cfg = Experiment.load(path or DEFAULT_CONFIG)
+    if path is None:
+        cfg = replace(cfg, max_steps=50, evaluation=replace(cfg.evaluation, seed=17, starts_per_volume=64))
+    return cfg
+
+
+def onnx_identity(bundle: Path):
+    files = ("policy.onnx", "deploy_meta.json")
+    identity = {"path": str(bundle), "revision": git_revision(), "format": "onnx"}
+    for name in files:
+        with (bundle / name).open("rb") as stream:
+            identity[name] = hashlib.file_digest(stream, "sha256").hexdigest()
+    return identity
 
 
 if __name__ == "__main__":

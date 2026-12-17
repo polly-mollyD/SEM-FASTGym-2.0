@@ -41,6 +41,7 @@
   "evaluation": {
     "split": "val",
     "seed": 0,
+    "reserve": false,
     "starts_per_volume": 8,
     "baselines": ["onnx_all40", "hill_climb"],
     "trace_episodes": 2

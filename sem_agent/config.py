@@ -68,6 +68,11 @@ class Evaluation:
     starts_per_volume: int | None
     baselines: list[str]
     trace_episodes: int = 0
+    reserve: bool = False
+
+    def __post_init__(self):
+        if type(self.reserve) is not bool:
+            raise ValueError("evaluation.reserve must be a Boolean")
 
 
 @dataclass(frozen=True)
