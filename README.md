@@ -89,6 +89,14 @@ $paper = "outputs/paper_bundle/pretrained/paper_s0_fold0"
 
 The evaluator loads these pretrained weights through `--paper-onnx`, then uses the same simulator and reporting as `--model`. The summary contains `paper_onnx`, `paper_onnx_reserve`, and the selected baselines. Omit `--reserve` for the original actor alone, or use `--baselines` with no names to evaluate only the Paper controllers. With no config override, Paper uses fold 0, seed 17, 64 starts per validation volume, a 50-frame budget, and a two-step synthetic margin.
 
+Use [`configs/paper_eval.json`](configs/paper_eval.json) to select all supported baselines and Reserve without repeating flags. The preset uses the Paper evaluation protocol. When passed with `--model`, it sets evaluation options while the PPO checkpoint supplies the volumes and acquisition budget. The full baseline set requires scikit-learn, available through the `[baselines]` extra.
+
+```powershell
+& .\.venv\Scripts\python.exe -m pip install -e ".[agent,deploy,baselines]"
+& .\.venv\Scripts\python.exe -m sem_agent.evaluate --config configs/paper_eval.json --paper-onnx $paper --output outputs/paper_all_baselines
+& .\.venv\Scripts\python.exe -m sem_agent.evaluate --config configs/paper_eval.json --model outputs/my_run/model.zip --output outputs/my_run/full_eval
+```
+
 Use `--starts-per-volume N` to change the number of starting positions sampled from each volume. The default runs 8 × 64 = 512 episodes per controller on fold 0. For a quick comparison, use two starts per volume (16 episodes per controller):
 
 ```powershell
@@ -110,7 +118,7 @@ The 512-start evaluation was reproduced through `sem_agent.evaluate`. The exhaus
 
 ## Inspect decisions and learning curves
 
-Open `summary.csv` for exact and macro success and mean acquisition counts. Open `scenarios.json` for the ordered start manifest, and `<controller>.csv` for each episode's start, final position, and outcome. `<controller>.json` also contains the configured example traces with requested actions, applied moves and budget. For example, after running the Paper evaluation above:
+Open `success_by_volume.png` for a heatmap of exact STOP percentages by volume and controller. Open `summary.csv` for exact and macro success and mean acquisition counts. Open `scenarios.json` for the ordered start manifest, and `<controller>.csv` for each episode's start, final position, and outcome. `<controller>.json` also contains the configured example traces with requested actions, applied moves and budget. For example, after running the Paper evaluation above:
 
 ```powershell
 $result = Get-Content outputs/paper_eval/paper_onnx_reserve.json -Raw | ConvertFrom-Json
@@ -123,10 +131,10 @@ Trace positions are relative to the episode's starting coordinate. Episode start
 Use the checkpoint script to plot success and mean steps against training timesteps. PPO mode reads `checkpoints/ppo_<timesteps>_steps.zip` from the run directory and normally evaluates both train and validation. This example matches the default training configuration's checkpoint interval:
 
 ```powershell
-& .\.venv\Scripts\python.exe scripts/evaluate_checkpoints.py --run-dir outputs/my_run --max-timestep 32768 --interval 8192 --starts-per-volume 8 --reserve
+& .\.venv\Scripts\python.exe scripts/evaluate_checkpoints.py --run-dir outputs/my_run --max-timestep 32768 --interval 8192 --starts-per-volume 8 --reserve --reference-baseline hill_climb
 ```
 
-The script saves `checkpoint_evaluation.csv`, PNG and PDF charts, and individual benchmark artifacts. For the published Paper release, use the [single-model evaluation command](#evaluate-the-pretrained-paper-agent) above. The release includes weights at 1.3M timesteps only, so it supports comparing base and Reserve at that checkpoint. An ONNX learning curve requires separately exported weights from multiple training checkpoints. If you have those exports, pass one `--paper-onnx TIMESTEP=DIR` option for each bundle. The CSV marks absent checkpoints as missing.
+The script saves `checkpoint_evaluation.csv`, PNG and PDF charts for success and mean steps, and individual benchmark artifacts. `checkpoint_success_by_volume.png` combines the success curves with one validation heatmap per evaluated model mode. Cells show exact STOP percentages by checkpoint and volume. The optional reference baseline is evaluated on the matched validation starts and drawn as a horizontal line. For the published Paper release, use the [single-model evaluation command](#evaluate-the-pretrained-paper-agent) above. The release includes weights at 1.3M timesteps only, so it supports comparing base and Reserve at that checkpoint. An ONNX learning curve requires separately exported weights from multiple training checkpoints. If you have those exports, pass one `--paper-onnx TIMESTEP=DIR` option for each bundle. The CSV marks absent checkpoints as missing.
 
 | Option for `scripts/evaluate_checkpoints.py` | Effect |
 | --- | --- |
@@ -138,6 +146,7 @@ The script saves `checkpoint_evaluation.csv`, PNG and PDF charts, and individual
 | `--reserve`, `--no-reserve` | Include or exclude Reserve in the sweep. |
 | `--paper-onnx TIMESTEP=DIR` | Use ONNX exports. Repeat this option for each available checkpoint. |
 | `--config PATH` | Override PPO evaluation settings or configure the ONNX benchmark. |
+| `--reference-baseline NAME` | Add a baseline measured once on the same validation starts. Requires evaluation of the validation split. |
 
 Comparing controllers requires identical starts, simulator margin, and acquisition budget. The upstream `onnx_all40` policy was trained on all 40 volumes and serves as an in-domain reference.
 
