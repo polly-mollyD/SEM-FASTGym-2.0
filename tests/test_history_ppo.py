@@ -34,7 +34,7 @@ def experiment(synthetic_dataset):
     )
 
 
-@pytest.mark.parametrize("name", ["masked_mlp", "cross_attention"])
+@pytest.mark.parametrize("name", ["masked_mlp", "cross_attention", "gru"])
 def test_padding_invariance_and_gradients(experiment, name):
     env = HistoryEnv(experiment)
     obs, _ = env.reset(seed=0)
@@ -138,7 +138,7 @@ def test_past_attention_separates_current_and_padding(experiment):
 @pytest.mark.parametrize(
     "variant",
     [None, "attention", "spectral", "upstream_axis", "upstream_joint", "attention17",
-     "registry_features", "u01_axis"],
+     "registry_features", "u01_axis", "gru"],
 )
 def test_ppo_smoke_reload_and_evaluation(experiment, tmp_path, variant):
     selected = Experiment.load(variant=variant)

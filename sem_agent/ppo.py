@@ -22,11 +22,24 @@ def schema(observer, actions):
     }
 
 
+def mlp_head(layers):
+    """Configure the actor and critic tanh MLPs built by SB3."""
+    return {"net_arch": layers, "activation_fn": torch.nn.Tanh}
+
+
 def build_model(cfg, env):
     options = dict(cfg.encoder)
     name = options.pop("name")
     if name not in ENCODERS:
         raise ValueError(f"Unknown encoder {name!r}, choose from {list(ENCODERS)}")
+    if name == "tcn" and "neighbour_measurements" in options.get("inputs", ()):
+        columns = env.observer.memory.columns
+        options["neighbour_columns"] = [
+            index for index, column in enumerate(columns) if column.startswith("absolute.value.")
+        ]
+        options["neighbour_validity_columns"] = [
+            index for index, column in enumerate(columns) if column.startswith("absolute.valid.")
+        ]
     train = cfg.training
     torch.set_num_threads(train.threads)
     model = PPO(
@@ -35,8 +48,7 @@ def build_model(cfg, env):
             "features_extractor_class": ENCODERS[name],
             "features_extractor_kwargs": options,
             "share_features_extractor": train.share_encoder,
-            "net_arch": train.head,
-            "activation_fn": torch.nn.Tanh,
+            **mlp_head(train.head),
         },
         **train.ppo,
     )

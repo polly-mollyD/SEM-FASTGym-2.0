@@ -95,7 +95,7 @@ def test_configuration(cfg, tmp_path):
 
 def test_variant_selection():
     base = Experiment.load()
-    assert base.features == [{"name": "registry", "groups": ["U01"]}]
+    assert base.features == [{"name": "registry", "groups": ["U01", "U02"]}]
     assert base.actions == {"mode": "axis", "limit": 2}
     axis = Experiment.load(variant="upstream_axis")
     assert axis.actions == {"mode": "axis", "limit": 2}
@@ -115,6 +115,7 @@ def test_variant_selection():
     assert relative.memory["epsilon"] == base.memory["epsilon"]
     assert Experiment.load(variant="spectral").spectral_fit is not None
     assert Experiment.load(variant="attention").encoder["name"] == "cross_attention"
+    assert Experiment.load(variant="gru").encoder == {"name": "gru", "width": 64}
     with pytest.raises(ValueError, match="Unknown variant"):
         Experiment.load(variant="typo")
 

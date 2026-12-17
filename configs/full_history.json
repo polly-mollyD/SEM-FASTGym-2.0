@@ -3,10 +3,10 @@
   "split": {"file": "configs/folds_cv5.json", "fold": 0},
   "max_steps": 25,
   "open_world_margin": 2,
-  "features": [{"name": "registry", "groups": ["U01"]}],
+  "features": [{"name": "registry", "groups": ["U01", "U02"]}],
   "spectral_fit": null,
   "memory": {
-    "channels": ["absolute", "first", "previous"],
+    "channels": ["first", "previous"],
     "validity_flags": true,
     "epsilon": 1e-8,
     "floors": {}
@@ -58,10 +58,11 @@
       "encoder": {"name": "past_attention", "width": 64, "heads": 2}
     },
     "baseline_config": {
-      "features": [{"name": "upstream"}],
+      "features": [{"name": "registry", "groups": ["U01", "U02"]}],
       "memory": {"channels": ["absolute"]},
       "encoder": {
-        "name": "baseline_config",
+        "name": "trajectory_inputs",
+        "inputs": ["current_measurements", "neighbour_measurements", "recent_measurements"],
         "mean": [3.8135947860918633, 16.52465363638723],
         "std": [1.0099089739432956, 0.5469574739807955]
       },
@@ -108,6 +109,45 @@
     },
     "attention": {
       "encoder": {"name": "cross_attention", "width": 64, "heads": 2}
+    },
+    "gru": {
+      "encoder": {"name": "gru", "width": 64}
+    },
+    "gru_u01_u02": {
+      "features": [{"name": "registry", "groups": ["U01", "U02"]}],
+      "memory": {"channels": ["absolute", "previous"]},
+      "encoder": {"name": "gru", "width": 64}
+    },
+    "gru_u01_u02_t06": {
+      "features": [{"name": "registry", "groups": ["U01", "U02", "T06"]}],
+      "memory": {"channels": ["absolute", "previous"]},
+      "encoder": {"name": "gru", "width": 64}
+    },
+    "tcn": {
+      "features": [{"name": "registry", "groups": ["U01", "U02", "T06"]}],
+      "memory": {"channels": ["absolute", "previous"]},
+      "encoder": {"name": "tcn", "width": 64, "kernel_size": 3, "dilations": [1, 2, 4, 8]}
+    },
+    "tcn_neighbours": {
+      "features": [{"name": "registry", "groups": ["U01", "U02", "T06"]}],
+      "memory": {"channels": ["absolute", "previous"]},
+      "encoder": {
+        "name": "tcn", "width": 64, "kernel_size": 3, "dilations": [1, 2, 4, 8],
+        "inputs": ["neighbour_measurements"]
+      }
+    },
+    "gru_t06": {
+      "features": [{"name": "registry", "groups": ["T06"]}],
+      "memory": {"channels": ["absolute", "previous"]},
+      "encoder": {"name": "gru", "width": 64}
+    },
+    "gru_neighbours": {
+      "features": [{"name": "registry", "groups": ["U01", "U02", "T06"]}],
+      "memory": {"channels": ["absolute","previous"]},
+      "encoder": {"name": "gru", "width": 64, "inputs": ["neighbour_measurements"]}
+    },
+    "past_attention": {
+      "encoder": {"name": "past_attention", "width": 64, "heads": 2}
     }
   }
 }
