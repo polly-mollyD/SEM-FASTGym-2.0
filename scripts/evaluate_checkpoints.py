@@ -77,8 +77,14 @@ def write_report(run_dir, rows, starts):
                                         linewidths=1.6, zorder=4, clip_on=False)
             axes[0].set_ylim(0, max(30, 100 * max(row["exact_success"] for row in evaluated) + 5))
             axes[1].set_ylim(0, 1.05 * max(row["mean_steps"] for row in evaluated))
-            right = last + (last - first) * 0.02 if last > first else axes[1].get_xlim()[1]
-            axes[1].set_xlim(first, right)
+            if first == last:
+                # Leave room on both sides of the marker without suggesting other sampled steps.
+                padding = max(1, first * 0.02)
+                axes[1].set_xlim(first - padding, first + padding)
+                axes[1].set_xticks([first])
+            else:
+                axes[1].set_xlim(first, last + (last - first) * 0.02)
+                axes[1].xaxis.set_major_locator(MaxNLocator(nbins=10, integer=True))
             axes[0].legend()
         else:
             axes[0].text(0.5, 0.5, "No evaluated checkpoints", transform=axes[0].transAxes,
@@ -89,7 +95,6 @@ def write_report(run_dir, rows, starts):
         axes[0].set_ylabel("Exact success (%)")
         axes[1].set_ylabel("Mean steps per episode")
         axes[1].set_xlabel("Training timesteps")
-        axes[1].xaxis.set_major_locator(MaxNLocator(nbins=10, integer=True))
         axes[1].xaxis.set_major_formatter(EngFormatter())
         for extension in ("png", "pdf"):
             plot = temporary / f"checkpoint_evaluation.{extension}"
@@ -244,7 +249,10 @@ def main():
     names = (base_name, f"{base_name}_reserve") if reserve else (base_name,)
     report = report_rows(rows, steps, splits, names, models, unreadable)
     write_report(run_dir, report, args.starts_per_volume)
-    print(f"Evaluated {len(rows)}/{len(report)} checkpoint/split/controller combinations. Results: {run_dir}")
+    evaluated_steps = {step for step, _, _ in rows}
+    print(f"Checkpoints evaluated: {len(evaluated_steps)} of {len(steps)}; "
+          f"missing: {len(steps) - len(models)}; unreadable: {len(unreadable)}.")
+    print(f"Completed {len(rows)} split/controller evaluations. Results: {run_dir}")
 
 
 def report_rows(results, steps, splits, names, models, unreadable):
