@@ -75,7 +75,30 @@ For a quick pipeline check, add `--timesteps 512` to training and `--starts-per-
 | `--baselines [NAME ...]` | Override the config's baseline list. With no names, evaluate just the selected model modes. |
 | `--primary` | Attach the agreed primary evaluation to a completed run. Requires `--model <run-dir>/model.zip`. |
 
-Baseline names are `hill_climb`, `coordinate_sweep`, `quadratic_line_search`, `nelder_mead`, `ong1997`, `beacon`, `gpr_exploit`, `random_sampling`, `stop_at_start`, and `onnx_all40`. Both commands accept `--help` for their CLI reference.
+### Available evaluation baselines
+
+Pass one or more names after `--baselines`, separated by spaces. The same names work with `--model`, `--paper-onnx`, or a baseline-only evaluation.
+
+| Baseline name | How it chooses a position |
+| --- | --- |
+| `stop_at_start` | Stops immediately at the starting position. |
+| `random_sampling` | Samples nearby positions at random and selects the sharpest image. |
+| `coordinate_sweep` | Scans one axis at a time in fixed steps. |
+| `hill_climb` | Moves to the sharpest of six axis neighbours while sharpness improves. |
+| `quadratic_line_search` | Fits a parabola to sharpness measurements along each axis to estimate the peak. |
+| `nelder_mead` | Uses the Nelder–Mead simplex method to search across all three axes. |
+| `ong1997` | Compares Fourier sectors of two images taken at different focus settings to adjust focus and astigmatism. |
+| `beacon` | Uses Gaussian process optimisation to balance predicted quality and uncertainty. |
+| `gpr_exploit` | Uses Gaussian process regression to select the position with the highest predicted quality. |
+| `onnx_all40` | Runs the bundled ONNX policy trained on all 40 volumes, including the validation volumes. |
+
+For example, compare your PPO checkpoint with three baselines on the same validation starts. Both training and evaluation commands accept `--help`.
+
+```powershell
+& .\.venv\Scripts\python.exe -m sem_agent.evaluate --model outputs/my_run/model.zip --split val --baselines hill_climb quadratic_line_search onnx_all40 --output outputs/my_run/compare_three
+```
+
+To reuse this selection, set `"baselines": ["hill_climb", "quadratic_line_search", "onnx_all40"]` inside the config's `evaluation` object and omit `--baselines`. For all ten baselines and Reserve, use `--config configs/paper_eval.json`. The `beacon` and `gpr_exploit` baselines require scikit-learn, available through the `[baselines]` extra.
 
 ## Evaluate the pretrained Paper agent
 

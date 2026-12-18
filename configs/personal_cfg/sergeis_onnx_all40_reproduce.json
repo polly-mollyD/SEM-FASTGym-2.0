@@ -1,0 +1,74 @@
+{
+  "dataset_root": "data/sem_fastgym_v1",
+  "split": {
+    "train": [
+      "vol_01", "vol_02", "vol_03", "vol_04", "vol_05",
+      "vol_06", "vol_07", "vol_08", "vol_09", "vol_10",
+      "vol_11", "vol_12", "vol_13", "vol_14", "vol_15",
+      "vol_16", "vol_17", "vol_18", "vol_19", "vol_20",
+      "vol_21", "vol_22", "vol_23", "vol_24", "vol_25",
+      "vol_26", "vol_27", "vol_28", "vol_29", "vol_30",
+      "vol_31", "vol_32", "vol_33", "vol_34", "vol_35",
+      "vol_36", "vol_37", "vol_38", "vol_39", "vol_40"
+    ]
+  },
+  "max_steps": 50,
+  "open_world_margin": 2,
+  "features": [
+    {
+      "name": "upstream",
+      "channels": ["absolute"]
+    }
+  ],
+  "spectral_fit": null,
+  "actions": {
+    "mode": "axis",
+    "limit": 2
+  },
+  "reward": {
+    "step_penalty": 0.05,
+    "invalid_action_penalty": 1.0,
+    "correct_stop_reward": 10.0,
+    "wrong_stop_penalty": 8.0,
+    "wrong_stop_distance_penalty": 0.5,
+    "center_entry_bonus": 2.0,
+    "truncation_penalty": 8.0,
+    "shaping_normalize_to": 15.0,
+    "left_area_penalty": 8.0
+  },
+  "encoder": {
+    "name": "plain47",
+    "mean": [3.8135947860918633, 16.52465363638723],
+    "std": [1.0099089739432956, 0.5469574739807955]
+  },
+  "training": {
+    "seed": 0,
+    "device": "cpu",
+    "threads": 1,
+    "cache_size": 32768,
+    "total_timesteps": 3500000,
+    "checkpoint_interval": 100000,
+    "head": [64, 64, 32],
+    "share_encoder": true,
+    "ppo": {
+      "learning_rate": 0.0003,
+      "n_steps": 1024,
+      "batch_size": 256,
+      "n_epochs": 10,
+      "gamma": 0.99,
+      "gae_lambda": 0.95,
+      "clip_range": 0.2,
+      "ent_coef": 0.01,
+      "vf_coef": 0.5,
+      "max_grad_norm": 0.5,
+      "normalize_advantage": true
+    }
+  },
+  "evaluation": {
+    "split": "train",
+    "seed": 0,
+    "starts_per_volume": 64,
+    "baselines": ["onnx_all40", "hill_climb"],
+    "trace_episodes": 2
+  }
+}

@@ -24,6 +24,9 @@ env/
 /data/
 /outputs/
 
+# Local experiment configuration
+/configs/sergeis_config.json
+
 # IDE and OS files
 .vscode/
 .idea/
